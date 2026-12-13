@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__/
+*.pyc
+stock/
+x5_patched/
+test_it32_patched.bin
