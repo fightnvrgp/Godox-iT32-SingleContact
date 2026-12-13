@@ -2,7 +2,6 @@
 """Build and verify the Godox iT32 V1.18 Single Contact Mode firmware."""
 import argparse
 import hashlib
-import os
 import struct
 import sys
 from pathlib import Path

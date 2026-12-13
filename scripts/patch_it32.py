@@ -15,10 +15,9 @@
 - Main-screen Status Bar pixel-snapped monochrome white indicator icon (U+E701, 17x17, integer 2px walls)
 - Option 1 Mode Logic: ON forces TTL->M, Touch/Physical Mode keys cycle M<->Multi (skip TTL),
   OFF retains current M/Multi; FlashLoad & Wireless transitions enforce non-TTL when SC is ON
-- Flash persistence (byte 0x4F bit 7), Factory Reset clear, docked 0xD0 bit 7 sync, Flash_Fire safety
+- Flash persistence (byte 0x4F bit 7), Factory Reset clear, docked 0xD0 bits 7:5 sync (SC + Auto Off), Flash_Fire safety
 """
 import json
-import os
 import struct
 import sys
 
@@ -31,12 +30,13 @@ from asm_util import assemble_thumb, encode_thumb_bl, encode_thumb2_bw
 IT32_BASE = 0x0800C000
 FONT_CAVE_ADDR = 0x0809C300
 CODE_CAVE_ADDR = 0x0809E800
-SC_FLAG_RAM = 0x2000011F
-SC_ICON_PTR_RAM = 0x20001D70
-SC_DIV_PTR_RAM = 0x20001D74
-SC_S7_SHADOW_RAM = 0x20001D78
-RF_WD_CNT_RAM = 0x20001D7C
-SC_BAR_CACHE_RAM = 0x20001D7D
+# Custom SRAM map (used directly in Thumb assembly below):
+#   0x2000011F: SC_FLAG_RAM
+#   0x20001D70: SC_ICON_PTR_RAM
+#   0x20001D74: SC_DIV_PTR_RAM
+#   0x20001D78: SC_S7_SHADOW_RAM
+#   0x20001D7C: RF_WD_CNT_RAM
+#   0x20001D7D: SC_BAR_CACHE_RAM
 
 
 def pack_nibbles_4bpp(nib_hex: str) -> bytes:

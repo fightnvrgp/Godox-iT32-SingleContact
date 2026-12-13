@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """Patch all 7 embedded X5 Cortex-M0 firmwares for Single Contact Mode."""
-import os
-import struct
 import sys
 
 from pathlib import Path
