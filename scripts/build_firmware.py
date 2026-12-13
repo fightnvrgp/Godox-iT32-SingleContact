@@ -157,6 +157,7 @@ def main():
         (0x0801FD6C, "BL", it32_syms["hook_wireless_change_sc"]),
         (0x0802D708, "BL", it32_syms["hook_screen0_sc_guard"]),
         (0x0802D748, "BL", it32_syms["hook_screen2_sc_guard"]),
+        (0x08026976, "B.W", it32_syms["hook_rx_mode_ttl_sc"]),
     ]
     for addr, ekind, etgt in it32_checks:
         kind, tgt = decode_thumb_branch(final, addr, addr - IT32_BASE)
@@ -185,6 +186,7 @@ def main():
             (cfg["app_init_tail_caller"], sy["hook_app_init_tail"]),
             (cfg["sleep_caller"], sy["hook_sleep"]),
             (cfg["parse_d0_caller"], sy["hook_parse_d0"]),
+            (cfg["btn_scan_caller"], sy["hook_detached_guard"]),
         ]
         for idx, (caller, _) in enumerate(cfg["skip_calls"]):
             bl_checks.append((caller, sy[f"hook_skip_{idx}"]))

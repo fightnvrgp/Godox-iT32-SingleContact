@@ -882,6 +882,29 @@ hook_screen2_sc_guard:
 .Ls2_orig:
     b.w fn_screen2_create
 
+@ ------------------------------------------------------------------
+@ 10c. 2.4G RX 0xB1 TTL-mode Guard (at 0x08026976 inside 0x080268fc)
+@      Original: and r1, r1, #0xfc  (sets [0x20000af9] = TTL(0))
+@      When SC_FLAG_RAM != 0: ignore incoming 0xB1 TTL(0) packets so
+@      off-camera 2.4G triggers can never force iT32 into TTL while SC is ON.
+@      (Keeps M/Multi untouched; normalizes to M(1) only if somehow TTL.)
+@ ------------------------------------------------------------------
+.global hook_rx_mode_ttl_sc
+.thumb_func
+hook_rx_mode_ttl_sc:
+    ldr r2, =0x2000011f
+    ldrb r2, [r2]
+    cbnz r2, .Lrxm_sc
+    and r1, r1, #0xfc
+    b.w orig_rx_mode_store
+.Lrxm_sc:
+    tst r1, #3
+    bne .Lrxm_ignore
+    orr r1, r1, #1
+    b.w orig_rx_mode_store
+.Lrxm_ignore:
+    b.w orig_rx_mode_exit
+
 .ltorg
 
 .align 2
@@ -925,6 +948,8 @@ IT32_EXTERNS = {
     "orig_touch_mode_cont": 0x08015CCC,
     "orig_touch_mode_ui": 0x08015D0C,
     "orig_phys_mode_cont": 0x08020A84,
+    "orig_rx_mode_store": 0x080269DE,
+    "orig_rx_mode_exit": 0x08026F04,
 }
 
 
@@ -1016,6 +1041,7 @@ def patch_it32_main(data: bytearray, glyphs_json_path: str):
     patch_bytes(data, 0x0801FD6C, "8bf80210", encode_thumb_bl(0x0801FD6C, syms["hook_wireless_change_sc"]), "Wireless change TTL->M")
     patch_bytes(data, 0x0802D708, "2ef052f9", encode_thumb_bl(0x0802D708, syms["hook_screen0_sc_guard"]), "Pre-Screen0 SC TTL->M guard")
     patch_bytes(data, 0x0802D748, "30f096fc", encode_thumb_bl(0x0802D748, syms["hook_screen2_sc_guard"]), "Pre-Screen2 SC TTL->M guard")
+    patch_bytes(data, 0x08026976, "01f0fc01", encode_thumb2_bw(0x08026976, syms["hook_rx_mode_ttl_sc"]), "2.4G RX 0xB1 TTL guard")
 
     return syms, font_map
 

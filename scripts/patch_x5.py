@@ -35,8 +35,12 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005BF8,
         "sleep_caller": 0x08008C52,
         "sleep_target": 0x080068B0,
+        "mode_ram": 0x2000014A,
+        "btn_scan_caller": 0x08008C36,
+        "btn_scan_target": 0x080051C8,
         "skip_calls": [
             (0x08008C4A, 0x08005F30),  # Nikon PA7 ready pulse
+            (0x08005286, 0x08005850),  # Detached right-button long-press TTL<->M toggle
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC00,  # PA5, PA6, PA7
@@ -69,7 +73,12 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005CD4,
         "sleep_caller": 0x080090DE,
         "sleep_target": 0x08006C2C,
-        "skip_calls": [],
+        "mode_ram": 0x2000014E,
+        "btn_scan_caller": 0x080090C6,
+        "btn_scan_target": 0x080052D4,
+        "skip_calls": [
+            (0x08005392, 0x08005970),  # Detached right-button long-press TTL<->M toggle
+        ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC00,  # PA5, PA6, PA7
         "pb_ana_mask": 0x00000003,  # PB0
@@ -101,9 +110,13 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005C2C,
         "sleep_caller": 0x0800879A,
         "sleep_target": 0x08006218,
+        "mode_ram": 0x20000193,
+        "btn_scan_caller": 0x08008782,
+        "btn_scan_target": 0x08005250,
         "skip_calls": [
             (0x08008768, 0x080074D8),  # Olympus USART1/PA5 handshake poll
             (0x0800876C, 0x08007974),  # Olympus camera telemetry parser
+            (0x0800530E, 0x080058C4),  # Detached right-button long-press TTL<->M toggle
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x003C0C00,  # PA5, PA9, PA10
@@ -136,8 +149,13 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x080062E0,
         "sleep_caller": 0x0800A4E8,
         "sleep_target": 0x08007258,
+        "mode_ram": 0x20000169,
+        "btn_scan_caller": 0x0800A4D8,
+        "btn_scan_target": 0x08005910,
         "skip_calls": [
             (0x0800A4CA, 0x08006A28),  # Canon camera state poll
+            (0x080059CE, 0x08005F90),  # Detached right-button long-press TTL<->M toggle
+            (0x0800A4DC, 0x08006744),  # Canon camera-menu 2.4G group mode/power sync
         ],
         "pa12_bypass": (0x0800352A, 0x080045C4, 0x2000015D),
         "pa_ana_mask": 0x030CFC00,  # PA5, PA6, PA7, PA9, PA12
@@ -170,8 +188,12 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x080067DC,
         "sleep_caller": 0x0800B716,
         "sleep_target": 0x08007E78,
+        "mode_ram": 0x20000130,
+        "btn_scan_caller": 0x0800B6FE,
+        "btn_scan_target": 0x08005D68,
         "skip_calls": [
             (0x0800B70E, 0x08009FA8),  # Sony MI-shoe state machine / PA9=0 reconnect
+            (0x08005E26, 0x08006528),  # Detached right-button long-press TTL<->M toggle
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC0C,  # PA1, PA5, PA6, PA7
@@ -204,8 +226,12 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005F38,
         "sleep_caller": 0x08008CCE,
         "sleep_target": 0x08006C84,
+        "mode_ram": 0x20000264,
+        "btn_scan_caller": 0x08008CAE,
+        "btn_scan_target": 0x08005444,
         "skip_calls": [
             (0x08008CC2, 0x08007820),  # Leica camera handshake poll
+            (0x08005502, 0x08005B70),  # Detached right-button long-press TTL<->M toggle
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC0C,  # PA1, PA5, PA6, PA7
@@ -238,8 +264,13 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08006404,
         "sleep_caller": 0x0800A9C4,
         "sleep_target": 0x0800737C,
+        "mode_ram": 0x20000169,
+        "btn_scan_caller": 0x0800A9B4,
+        "btn_scan_target": 0x08005A04,
         "skip_calls": [
             (0x0800A9A6, 0x08006B4C),  # Canon camera state poll
+            (0x08005AC2, 0x080060DC),  # Detached right-button long-press TTL<->M toggle
+            (0x0800A9B8, 0x08006868),  # Canon camera-menu 2.4G group mode/power sync
         ],
         "pa12_bypass": (0x0800352A, 0x080045CC, 0x2000015D),
         "pa_ana_mask": 0x030CFC00,  # PA5, PA6, PA7, PA9, PA12
@@ -458,6 +489,22 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ".Ld0_call:",
         "    bl fn_orig_parse_d0",
         "    pop {r4, r5, r6, pc}",
+        "",
+        "@ --- hook_detached_guard: keep detached X5 trigger locked in M (1) when SC ON ---",
+        ".global hook_detached_guard",
+        ".thumb_func",
+        "hook_detached_guard:",
+        "    push {r4, lr}",
+        f"    ldr r0, =0x{sc_ram:08x}",
+        "    ldrb r0, [r0]",
+        "    cmp r0, #0",
+        "    beq .Ldg_call",
+        f"    ldr r1, =0x{cfg['mode_ram']:08x}",
+        "    movs r0, #1",
+        "    strb r0, [r1]",
+        ".Ldg_call:",
+        "    bl fn_orig_btn_scan",
+        "    pop {r4, pc}",
     ]
 
     externs = {
@@ -468,6 +515,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "fn_flash_save_periodic": cfg["flash_save_periodic"],
         "fn_nvic_reset": cfg["nvic_reset"],
         "fn_orig_parse_d0": cfg["parse_d0"],
+        "fn_orig_btn_scan": cfg["btn_scan_target"],
     }
 
     # Optional main-loop skip guards
@@ -545,6 +593,7 @@ def patch_one_x5(img: bytearray, cfg: dict):
     patch_bl(img, cfg["app_init_tail_caller"], cfg["app_init_tail_target"], syms["hook_app_init_tail"], f"{name} AppInit")
     patch_bl(img, cfg["sleep_caller"], cfg["sleep_target"], syms["hook_sleep"], f"{name} Sleep")
     patch_bl(img, cfg["parse_d0_caller"], cfg["parse_d0"], syms["hook_parse_d0"], f"{name} ParseD0")
+    patch_bl(img, cfg["btn_scan_caller"], cfg["btn_scan_target"], syms["hook_detached_guard"], f"{name} DetachedGuard")
     for idx, (caller, target) in enumerate(cfg["skip_calls"]):
         patch_bl(img, caller, target, syms[f"hook_skip_{idx}"], f"{name} Skip{idx}")
     if cfg["pa12_bypass"]:
