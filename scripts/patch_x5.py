@@ -11,6 +11,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from asm_util import assemble_thumb, encode_thumb_bl
 
 X5_BASE = 0x08002000
+# Verified zero-reference 64B alignment gap (0x200000C0..0x200000FF) between the 48-word
+# SRAM vector table copy (0x20000000..0x200000BF) and .data/.bss start (0x20000100) on all 7 X5s.
+X5_DIV_RAM = 0x200000FC
 
 X5_CONFIGS = [
     {
@@ -435,37 +438,9 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
     lines += [
         "    pop {r4, pc}",
         "",
-        "@ --- sc_encode_state: map sc_ram (0 / 1 / 2..31 / 32..91 / 92..181) -> 0x00 or 0xA4..0xA7 ---",
-        "@   sc_ram disjoint encoding (zero extra RAM!):",
-        "@     0       = SC OFF (stock 60s sleep)",
-        "@     1       = SC ON + iT32 Auto Off = OFF (never auto-sleep)",
-        "@     2..31   = SC ON + 30 min (30:1 prescaler -> 6000 x 300ms = 1800s)",
-        "@     32..91  = SC ON + 60 min (60:1 prescaler -> 6000 x 600ms = 3600s)",
-        "@     92..181 = SC ON + 90 min (90:1 prescaler -> 6000 x 900ms = 5400s)",
-        ".thumb_func",
-        "sc_encode_state:",
-        "    cmp r0, #0",
-        "    beq .Lenc_ret",
-        "    cmp r0, #1",
-        "    beq .Lenc_0",
-        "    cmp r0, #32",
-        "    blo .Lenc_1",
-        "    cmp r0, #92",
-        "    blo .Lenc_2",
-        "    movs r0, #0xa7",
-        "    bx lr",
-        ".Lenc_0:",
-        "    movs r0, #0xa4",
-        "    bx lr",
-        ".Lenc_1:",
-        "    movs r0, #0xa5",
-        "    bx lr",
-        ".Lenc_2:",
-        "    movs r0, #0xa6",
-        ".Lenc_ret:",
-        "    bx lr",
-        "",
-        "@ --- hook_flash_pack: store 0xA4..0xA7 in buf[5] when sc_ram != 0 ---",
+        "@ --- hook_flash_pack: store sc_ram (0xA4..0xA7) directly in buf[5] when SC ON ---",
+        "@   sc_ram (ctrl_ram+3) holds clean config byte: 0x00=SC OFF, 0xA4=OFF, 0xA5=30m, 0xA6=60m, 0xA7=90m",
+        "@   X5_DIV_RAM (0x200000FC) holds independent 5ms-tick prescaler counter (0..59 / 0..119 / 0..179)",
         ".global hook_flash_pack",
         ".thumb_func",
         "hook_flash_pack:",
@@ -474,31 +449,29 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    bl fn_orig_flash_pack",
         f"    ldr r0, =0x{sc_ram:08x}",
         "    ldrb r0, [r0]",
-        "    bl sc_encode_state",
         "    cmp r0, #0",
         "    beq .Lfp_done",
         "    strb r0, [r4, #5]",
         ".Lfp_done:",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_flash_unpack: restore sc_ram from flash_rd[5] in 0xA4..0xA7 ---",
+        "@ --- hook_flash_unpack: zero div_ram and restore sc_ram from flash_rd[5] in 0xA4..0xA7 ---",
         ".global hook_flash_unpack",
         ".thumb_func",
         "hook_flash_unpack:",
         "    push {r4, lr}",
         "    bl fn_orig_flash_unpack",
+        "    movs r2, #0",
+        f"    ldr r1, =0x{X5_DIV_RAM:08x}",
+        "    strb r2, [r1]",
         f"    ldr r0, =0x{cfg['flash_rd']:08x}",
         "    ldrb r0, [r0, #5]",
-        "    movs r2, #0",
         "    movs r1, r0",
         "    movs r3, #0xfc",
         "    ands r1, r3",
         "    cmp r1, #0xa4",
         "    bne .Lfu_st",
-        "    movs r3, #3",
-        "    ands r0, r3",
-        "    ldr r1, =.Lsc_starts",
-        "    ldrb r2, [r1, r0]",
+        "    mov r2, r0",
         ".Lfu_st:",
         f"    ldr r1, =0x{sc_ram:08x}",
         "    strb r2, [r1]",
@@ -518,7 +491,8 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ".Lai_ret:",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_sleep: sync SC auto-sleep to iT32 Auto Off (OFF/30m/60m/90m) + post-STOP SCAL/SC ---",
+        "@ --- hook_sleep: sync SC auto-sleep to iT32 Auto Off @ 5ms tick (6000*5ms=30s stock) ---",
+        "@   Auto Off 0=OFF (never), 1=30m (div 60), 2=60m (div 120), 3=90m (div 180)",
         ".global hook_sleep",
         ".thumb_func",
         "hook_sleep:",
@@ -537,27 +511,22 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    ldrb r1, [r0]",
         "    cmp r1, #0",
         "    beq .Lslp_chk_next",
-        "    cmp r1, #1",
+        "    movs r0, #3",
+        "    ands r1, r0",
+        "    ldr r0, =.Lsc_divs",
+        "    ldrb r1, [r0, r1]",
+        "    cmp r1, #0",
         "    beq .Lslp_ret",
-        "    adds r1, r1, #1",
-        "    cmp r1, #32",
-        "    beq .Lslp_w30",
-        "    cmp r1, #92",
-        "    beq .Lslp_w60",
-        "    cmp r1, #182",
-        "    beq .Lslp_w90",
-        "    strb r1, [r0]",
+        f"    ldr r0, =0x{X5_DIV_RAM:08x}",
+        "    ldrb r4, [r0]",
+        "    adds r4, r4, #1",
+        "    cmp r4, r1",
+        "    bhs .Lslp_div_fire",
+        "    strb r4, [r0]",
         "    b .Lslp_ret",
-        ".Lslp_w30:",
-        "    movs r1, #2",
-        "    b .Lslp_wrap",
-        ".Lslp_w60:",
-        "    movs r1, #32",
-        "    b .Lslp_wrap",
-        ".Lslp_w90:",
-        "    movs r1, #92",
-        ".Lslp_wrap:",
-        "    strb r1, [r0]",
+        ".Lslp_div_fire:",
+        "    movs r4, #0",
+        "    strb r4, [r0]",
         ".Lslp_chk_next:",
         "    adds r2, r2, #1",
         "    nop" if cfg["sleep_timer_32"] else "    uxth r2, r2",
@@ -569,6 +538,9 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    bl fn_orig_sleep",
         "    cmp r4, #0",
         "    beq .Lslp_ret",
+        "    movs r0, #0",
+        f"    ldr r1, =0x{X5_DIV_RAM:08x}",
+        "    strb r0, [r1]",
         "    bl fn_scal",
         f"    ldr r0, =0x{sc_ram:08x}",
         "    ldrb r0, [r0]",
@@ -592,28 +564,19 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    cmp r4, #4",
         "    blo .Ld0_new_off",
         "    movs r0, #0xa0",
-        "    orrs r4, r0",              # new_enc = 0xA4..0xA7
+        "    orrs r4, r0",              # new_sc = 0xA4..0xA7
         "    b .Ld0_cmp",
         ".Ld0_new_off:",
-        "    movs r4, #0",              # new_enc = 0x00
+        "    movs r4, #0",              # new_sc = 0x00
         ".Ld0_cmp:",
         f"    ldr r5, =0x{sc_ram:08x}",
-        "    ldrb r0, [r5]",
-        "    bl sc_encode_state",       # r0 = old_enc (0x00 or 0xA4..0xA7)
-        "    cmp r4, r0",
+        "    ldrb r6, [r5]",            # r6 = old_sc (0x00 or 0xA4..0xA7)
+        "    cmp r4, r6",
         "    beq .Ld0_same",
-        "    mov r6, r0",               # r6 = old_enc
-        "    cmp r4, #0",
-        "    beq .Ld0_set_off",
-        "    movs r1, #3",
-        "    ands r1, r4",
-        "    ldr r2, =.Lsc_starts",
-        "    ldrb r1, [r2, r1]",
-        "    strb r1, [r5]",
-        "    b .Ld0_save",
-        ".Ld0_set_off:",
         "    strb r4, [r5]",
-        ".Ld0_save:",
+        "    movs r0, #0",
+        f"    ldr r1, =0x{X5_DIV_RAM:08x}",
+        "    strb r0, [r1]",            # reset div_ram on SC / Auto Off change
         f"    ldr r0, =0x{cfg['ctrl_ram']:08x}",
         "    movs r1, #0x65",
         "    strb r1, [r0]",            # trigger immediate FlashSavePeriodic
@@ -708,7 +671,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
             "    pop {r2, pc}",
         ]
 
-    lines += ["", ".ltorg", ".balign 4", ".Lsc_starts:", "    .byte 1, 2, 32, 92", ""]
+    lines += ["", ".ltorg", ".balign 4", ".Lsc_divs:", "    .byte 0, 60, 120, 180", ""]
     return "\n".join(lines), externs
 
 
@@ -748,12 +711,12 @@ def patch_one_x5(img: bytearray, cfg: dict):
         patch_bl(img, caller, orig_read_fn, syms["hook_pa12_bypass"], f"{name} PA12Bypass")
 
     # Reliability patches (all 7 X5 firmwares):
-    # 1) ButtonScan sampling 50ms x 2 -> 20ms x 2 (20-40ms crisp debounce, exact 2.5s long-press)
+    # 1) ButtonScan sampling 25ms x 2 -> 10ms x 2 (at 5ms main-loop tick: 10-20ms crisp debounce, exact 1.25s long-press)
     bs_off = cfg["btn_scan_target"] - X5_BASE
     assert bytes(img[bs_off + 0x0E: bs_off + 0x10]) == b"\x04\x28", f"{name} ButtonScan cmp4 mismatch"
     assert bytes(img[bs_off + 0x66: bs_off + 0x68]) == b"\x32\x28", f"{name} ButtonScan cmp32 mismatch"
-    img[bs_off + 0x0E: bs_off + 0x10] = b"\x01\x28"  # cmp r0, #1 -> 2 * 10ms = 20ms
-    img[bs_off + 0x66: bs_off + 0x68] = b"\x7d\x28"  # cmp r0, #125 -> 125 * 20ms = 2.5s
+    img[bs_off + 0x0E: bs_off + 0x10] = b"\x01\x28"  # cmp r0, #1 -> 2 * 5ms = 10ms
+    img[bs_off + 0x66: bs_off + 0x68] = b"\x7d\x28"  # cmp r0, #125 -> 125 * 10ms = 1.25s
 
     # 2) Widen 0xB1 -> 0xC2 inter-packet gap: 500 loops (~0.53ms) -> 2496 loops (~2.65ms)
     for d_addr in cfg["sp_delays"]:
