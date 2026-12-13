@@ -741,6 +741,8 @@ hook_factory_reset:
 @ ------------------------------------------------------------------
 @ 6. Docked 0xD0 packet hook (at 0x0802869e)
 @    Original: ldrb.w r0, [fp, #0x4b]
+@    Packs SC ON (bit 7) + iT32 Auto Off (bits 6:5, 0=OFF/1=30m/2=60m/3=90m)
+@    into [sp, #3] (rx_buf[4] on X5; stock only uses bit 0).
 @ ------------------------------------------------------------------
 .global hook_d0_sc_flag
 .thumb_func
@@ -749,9 +751,18 @@ hook_d0_sc_flag:
     ldrb r0, [r0]
     cmp r0, #0
     beq .Ld0_orig
-    ldrb r0, [sp, #3]
-    orr r0, r0, #0x80
-    strb r0, [sp, #3]
+    push {r1, r2}
+    ldr r1, =0x200000d5
+    ldrb r1, [r1]
+    ldr r2, =0x2000152c
+    ldrb r1, [r2, r1]
+    and r1, r1, #3
+    lsls r1, r1, #5
+    orr r1, r1, #0x80
+    ldrb r0, [sp, #11]
+    orr r0, r0, r1
+    strb r0, [sp, #11]
+    pop {r1, r2}
 .Ld0_orig:
     ldrb.w r0, [fp, #0x4b]
     bx lr

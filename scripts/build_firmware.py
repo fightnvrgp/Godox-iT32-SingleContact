@@ -202,13 +202,16 @@ def main():
         for addr, etgt in bl_checks:
             kind, tgt = decode_thumb_branch(new_x5, addr, addr - X5_BASE)
             assert kind == "BL" and tgt == etgt, f"{name} BL mismatch @ 0x{addr:08x}"
+        assert new_x5[0x5C:0x60] == orig_x5[0x5C:0x60], f"{name}: EXTI4_15 vector should remain stock!"
+        cave_off = cfg["cave_addr"] - X5_BASE
+        assert b"\x01\x02\x20\x5c" in new_x5[cave_off:], f"{name}: SC Auto-Off prescaler table missing!"
         bs_off = cfg["btn_scan_target"] - X5_BASE
         assert new_x5[bs_off + 0x0E: bs_off + 0x10] == b"\x01\x28", f"{name} ButtonScan 20ms mismatch"
         assert new_x5[bs_off + 0x66: bs_off + 0x68] == b"\x7d\x28", f"{name} ButtonScan 2.5s mismatch"
         for d_addr in cfg["sp_delays"]:
             d_off = d_addr - X5_BASE
             assert new_x5[d_off: d_off + 4] == b"\x9c\x20\x00\x01", f"{name} SP delay mismatch @ 0x{d_addr:08x}"
-        print(f"  [PASS] {name:7s}: {len(bl_checks)} BL hooks + 20ms debounce + 2.65ms RF gap verified | auto-upgrade sum 0x{s_orig:08x} -> 0x{s_new:08x}")
+        print(f"  [PASS] {name:7s}: {len(bl_checks)} BL hooks + AutoOff sleep sync + 20ms debounce + 2.65ms RF gap verified | auto-upgrade sum 0x{s_orig:08x} -> 0x{s_new:08x}")
 
     assert final[0x0DC800:0x0E1000] == orig[0x0DC800:0x0E1000]
     print("  [PASS] X5Cm_2 partition intact (100% byte-for-byte stock transparent AD-E1 21-pin -> 5-pin bridge)")

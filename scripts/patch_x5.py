@@ -46,6 +46,7 @@ X5_CONFIGS = [
         "skip_calls": [
             (0x08008C4A, 0x08005F30),  # Nikon PA7 ready pulse
             (0x08005286, 0x08005850),  # Detached right-button long-press TTL<->M toggle
+            (0x08006906, 0x080067D4),  # Pre-STOP PB0 camera EXTI0 wakeup setup
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC00,  # PA5, PA6, PA7
@@ -88,6 +89,7 @@ X5_CONFIGS = [
         "btn_scan_target": 0x080052D4,
         "skip_calls": [
             (0x08005392, 0x08005970),  # Detached right-button long-press TTL<->M toggle
+            (0x08006C7E, 0x08006158),  # Pre-STOP PB0 camera EXTI0 wakeup setup
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC00,  # PA5, PA6, PA7
@@ -221,6 +223,7 @@ X5_CONFIGS = [
         "skip_calls": [
             (0x0800B70E, 0x08009FA8),  # Sony MI-shoe state machine / PA9=0 reconnect
             (0x08005E26, 0x08006528),  # Detached right-button long-press TTL<->M toggle
+            (0x08007EF4, 0x08007DFC),  # Pre-STOP PA1 camera EXTI1 wakeup setup
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC0C,  # PA1, PA5, PA6, PA7
@@ -264,6 +267,7 @@ X5_CONFIGS = [
         "skip_calls": [
             (0x08008CC2, 0x08007820),  # Leica camera handshake poll
             (0x08005502, 0x08005B70),  # Detached right-button long-press TTL<->M toggle
+            (0x08006CFE, 0x08006C34),  # Pre-STOP PA1 camera EXTI1 wakeup setup
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x0000FC0C,  # PA1, PA5, PA6, PA7
@@ -431,23 +435,53 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
     lines += [
         "    pop {r4, pc}",
         "",
-        "@ --- hook_flash_pack: store 0xA5 in buf[5] when sc_flag == 1 ---",
+        "@ --- sc_encode_state: map sc_ram (0 / 1 / 2..31 / 32..91 / 92..181) -> 0x00 or 0xA4..0xA7 ---",
+        "@   sc_ram disjoint encoding (zero extra RAM!):",
+        "@     0       = SC OFF (stock 60s sleep)",
+        "@     1       = SC ON + iT32 Auto Off = OFF (never auto-sleep)",
+        "@     2..31   = SC ON + 30 min (30:1 prescaler -> 6000 x 300ms = 1800s)",
+        "@     32..91  = SC ON + 60 min (60:1 prescaler -> 6000 x 600ms = 3600s)",
+        "@     92..181 = SC ON + 90 min (90:1 prescaler -> 6000 x 900ms = 5400s)",
+        ".thumb_func",
+        "sc_encode_state:",
+        "    cmp r0, #0",
+        "    beq .Lenc_ret",
+        "    cmp r0, #1",
+        "    beq .Lenc_0",
+        "    cmp r0, #32",
+        "    blo .Lenc_1",
+        "    cmp r0, #92",
+        "    blo .Lenc_2",
+        "    movs r0, #0xa7",
+        "    bx lr",
+        ".Lenc_0:",
+        "    movs r0, #0xa4",
+        "    bx lr",
+        ".Lenc_1:",
+        "    movs r0, #0xa5",
+        "    bx lr",
+        ".Lenc_2:",
+        "    movs r0, #0xa6",
+        ".Lenc_ret:",
+        "    bx lr",
+        "",
+        "@ --- hook_flash_pack: store 0xA4..0xA7 in buf[5] when sc_ram != 0 ---",
         ".global hook_flash_pack",
         ".thumb_func",
         "hook_flash_pack:",
         "    push {r4, lr}",
         "    mov r4, r0",
         "    bl fn_orig_flash_pack",
-        f"    ldr r1, =0x{sc_ram:08x}",
-        "    ldrb r1, [r1]",
-        "    cmp r1, #0",
+        f"    ldr r0, =0x{sc_ram:08x}",
+        "    ldrb r0, [r0]",
+        "    bl sc_encode_state",
+        "    cmp r0, #0",
         "    beq .Lfp_done",
-        "    movs r1, #0xa5",
-        "    strb r1, [r4, #5]",
+        "    strb r0, [r4, #5]",
         ".Lfp_done:",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_flash_unpack: restore sc_flag from flash_rd[5] == 0xA5 ---",
+        "@ --- hook_flash_unpack: restore sc_ram from flash_rd[5] in 0xA4..0xA7 ---",
         ".global hook_flash_unpack",
         ".thumb_func",
         "hook_flash_unpack:",
@@ -455,12 +489,18 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    bl fn_orig_flash_unpack",
         f"    ldr r0, =0x{cfg['flash_rd']:08x}",
         "    ldrb r0, [r0, #5]",
-        f"    ldr r1, =0x{sc_ram:08x}",
         "    movs r2, #0",
-        "    cmp r0, #0xa5",
+        "    movs r1, r0",
+        "    movs r3, #0xfc",
+        "    ands r1, r3",
+        "    cmp r1, #0xa4",
         "    bne .Lfu_st",
-        "    movs r2, #1",
+        "    movs r3, #3",
+        "    ands r0, r3",
+        "    ldr r1, =.Lsc_starts",
+        "    ldrb r2, [r1, r0]",
         ".Lfu_st:",
+        f"    ldr r1, =0x{sc_ram:08x}",
         "    strb r2, [r1]",
         "    pop {r4, pc}",
         "",
@@ -478,7 +518,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ".Lai_ret:",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_sleep: run SCAL + SC re-disable ONLY after actual STOP sleep wakeup ---",
+        "@ --- hook_sleep: sync SC auto-sleep to iT32 Auto Off (OFF/30m/60m/90m) + post-STOP SCAL/SC ---",
         ".global hook_sleep",
         ".thumb_func",
         "hook_sleep:",
@@ -489,11 +529,39 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    cmp r0, #0",
         "    bne .Lslp_will",
         f"    ldr r0, =0x{cfg['sleep_timer_ram']:08x}",
-        "    ldr r0, [r0]" if cfg["sleep_timer_32"] else "    ldrh r0, [r0]",
-        "    adds r0, r0, #1",
-        "    nop" if cfg["sleep_timer_32"] else "    uxth r0, r0",
-        "    ldr r1, =0x1770",
-        "    cmp r0, r1",
+        "    ldr r2, [r0]" if cfg["sleep_timer_32"] else "    ldrh r2, [r0]",
+        "    ldr r3, =0x1770",
+        "    cmp r2, r3",
+        "    bhs .Lslp_will",
+        f"    ldr r0, =0x{sc_ram:08x}",
+        "    ldrb r1, [r0]",
+        "    cmp r1, #0",
+        "    beq .Lslp_chk_next",
+        "    cmp r1, #1",
+        "    beq .Lslp_ret",
+        "    adds r1, r1, #1",
+        "    cmp r1, #32",
+        "    beq .Lslp_w30",
+        "    cmp r1, #92",
+        "    beq .Lslp_w60",
+        "    cmp r1, #182",
+        "    beq .Lslp_w90",
+        "    strb r1, [r0]",
+        "    b .Lslp_ret",
+        ".Lslp_w30:",
+        "    movs r1, #2",
+        "    b .Lslp_wrap",
+        ".Lslp_w60:",
+        "    movs r1, #32",
+        "    b .Lslp_wrap",
+        ".Lslp_w90:",
+        "    movs r1, #92",
+        ".Lslp_wrap:",
+        "    strb r1, [r0]",
+        ".Lslp_chk_next:",
+        "    adds r2, r2, #1",
+        "    nop" if cfg["sleep_timer_32"] else "    uxth r2, r2",
+        "    cmp r2, r3",
         "    blo .Lslp_call",
         ".Lslp_will:",
         "    movs r4, #1",
@@ -510,32 +578,54 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ".Lslp_ret:",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_parse_d0: read & strip rx_buf[4] bit 7, persist & apply ---",
+        "@ --- hook_parse_d0: read & strip rx_buf[4] bits 7:5 (SC + iT32 Auto Off), persist & apply ---",
         ".global hook_parse_d0",
         ".thumb_func",
         "hook_parse_d0:",
         "    push {r4, r5, r6, lr}",
         f"    ldr r0, =0x{cfg['rx_buf']:08x}",
         "    ldrb r1, [r0, #4]",
-        "    lsrs r4, r1, #7",          # r4 = new_sc (0 or 1)
-        "    movs r2, #0x7f",
+        "    lsrs r4, r1, #5",          # r4 = 0..3 (SC OFF) or 4..7 (SC ON + auto_off 0..3)
+        "    movs r2, #0x1f",
         "    ands r1, r2",
-        "    strb r1, [r0, #4]",        # strip bit 7 before stock ParseD0!
+        "    strb r1, [r0, #4]",        # strip bits 7:5 before stock ParseD0!
+        "    cmp r4, #4",
+        "    blo .Ld0_new_off",
+        "    movs r0, #0xa0",
+        "    orrs r4, r0",              # new_enc = 0xA4..0xA7
+        "    b .Ld0_cmp",
+        ".Ld0_new_off:",
+        "    movs r4, #0",              # new_enc = 0x00
+        ".Ld0_cmp:",
         f"    ldr r5, =0x{sc_ram:08x}",
-        "    ldrb r2, [r5]",            # r2 = old_sc
-        "    cmp r4, r2",
+        "    ldrb r0, [r5]",
+        "    bl sc_encode_state",       # r0 = old_enc (0x00 or 0xA4..0xA7)
+        "    cmp r4, r0",
         "    beq .Ld0_same",
-        "    strb r4, [r5]",            # update SC_RAM
+        "    mov r6, r0",               # r6 = old_enc
+        "    cmp r4, #0",
+        "    beq .Ld0_set_off",
+        "    movs r1, #3",
+        "    ands r1, r4",
+        "    ldr r2, =.Lsc_starts",
+        "    ldrb r1, [r2, r1]",
+        "    strb r1, [r5]",
+        "    b .Ld0_save",
+        ".Ld0_set_off:",
+        "    strb r4, [r5]",
+        ".Ld0_save:",
         f"    ldr r0, =0x{cfg['ctrl_ram']:08x}",
         "    movs r1, #0x65",
         "    strb r1, [r0]",            # trigger immediate FlashSavePeriodic
         "    bl fn_flash_save_periodic",
         "    cmp r4, #0",
         "    beq .Ld0_off",
-        "    bl sc_apply_disable",      # 0 -> 1: disconnect immediately
+        "    cmp r6, #0",
+        "    bne .Ld0_same",            # SC -> SC (Auto Off changed only): already disabled
+        "    bl sc_apply_disable",      # 0 -> SC: disconnect immediately
         "    b .Ld0_call",
         ".Ld0_off:",
-        "    bl fn_nvic_reset",         # 1 -> 0: clean 20ms soft reset to stock TTL
+        "    bl fn_nvic_reset",         # SC -> 0: clean 20ms soft reset to stock TTL
         ".Ld0_same:",
         "    cmp r4, #0",
         "    beq .Ld0_call",
@@ -618,7 +708,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
             "    pop {r2, pc}",
         ]
 
-    lines += ["", ".ltorg", ""]
+    lines += ["", ".ltorg", ".balign 4", ".Lsc_starts:", "    .byte 1, 2, 32, 92", ""]
     return "\n".join(lines), externs
 
 
