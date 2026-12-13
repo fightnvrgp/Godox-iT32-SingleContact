@@ -35,6 +35,11 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005BF8,
         "sleep_caller": 0x08008C52,
         "sleep_target": 0x080068B0,
+        "sleep_timer_ram": 0x2000013A,
+        "sleep_timer_32": False,
+        "sleep_flag_ram": 0x20000184,
+        "scal_fn": 0x08005C58,
+        "sp_delays": [0x080028CA, 0x080075C2],
         "mode_ram": 0x2000014A,
         "btn_scan_caller": 0x08008C36,
         "btn_scan_target": 0x080051C8,
@@ -73,6 +78,11 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005CD4,
         "sleep_caller": 0x080090DE,
         "sleep_target": 0x08006C2C,
+        "sleep_timer_ram": 0x2000013C,
+        "sleep_timer_32": False,
+        "sleep_flag_ram": 0x20000184,
+        "scal_fn": 0x08005D34,
+        "sp_delays": [0x08002872, 0x080074C6],
         "mode_ram": 0x2000014E,
         "btn_scan_caller": 0x080090C6,
         "btn_scan_target": 0x080052D4,
@@ -110,6 +120,11 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005C2C,
         "sleep_caller": 0x0800879A,
         "sleep_target": 0x08006218,
+        "sleep_timer_ram": 0x20000182,
+        "sleep_timer_32": False,
+        "sleep_flag_ram": 0x200001CB,
+        "scal_fn": 0x08005C8C,
+        "sp_delays": [0x0800283A, 0x08006AFA],
         "mode_ram": 0x20000193,
         "btn_scan_caller": 0x08008782,
         "btn_scan_target": 0x08005250,
@@ -117,6 +132,7 @@ X5_CONFIGS = [
             (0x08008768, 0x080074D8),  # Olympus USART1/PA5 handshake poll
             (0x0800876C, 0x08007974),  # Olympus camera telemetry parser
             (0x0800530E, 0x080058C4),  # Detached right-button long-press TTL<->M toggle
+            (0x08006274, 0x080077A4),  # Pre-STOP PA10 camera EXTI wakeup setup
         ],
         "pa12_bypass": None,
         "pa_ana_mask": 0x003C0C00,  # PA5, PA9, PA10
@@ -149,6 +165,11 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x080062E0,
         "sleep_caller": 0x0800A4E8,
         "sleep_target": 0x08007258,
+        "sleep_timer_ram": 0x2000015A,
+        "sleep_timer_32": False,
+        "sleep_flag_ram": 0x2000019F,
+        "scal_fn": 0x08006340,
+        "sp_delays": [0x0800283A, 0x080096AA],
         "mode_ram": 0x20000169,
         "btn_scan_caller": 0x0800A4D8,
         "btn_scan_target": 0x08005910,
@@ -156,6 +177,7 @@ X5_CONFIGS = [
             (0x0800A4CA, 0x08006A28),  # Canon camera state poll
             (0x080059CE, 0x08005F90),  # Detached right-button long-press TTL<->M toggle
             (0x0800A4DC, 0x08006744),  # Canon camera-menu 2.4G group mode/power sync
+            (0x080072AE, 0x080067E0),  # Pre-STOP PA9 camera EXTI wakeup setup
         ],
         "pa12_bypass": (0x0800352A, 0x080045C4, 0x2000015D),
         "pa_ana_mask": 0x030CFC00,  # PA5, PA6, PA7, PA9, PA12
@@ -188,6 +210,11 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x080067DC,
         "sleep_caller": 0x0800B716,
         "sleep_target": 0x08007E78,
+        "sleep_timer_ram": 0x20000122,
+        "sleep_timer_32": False,
+        "sleep_flag_ram": 0x2000016D,
+        "scal_fn": 0x0800683C,
+        "sp_delays": [0x08002878, 0x08008A68],
         "mode_ram": 0x20000130,
         "btn_scan_caller": 0x0800B6FE,
         "btn_scan_target": 0x08005D68,
@@ -226,6 +253,11 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08005F38,
         "sleep_caller": 0x08008CCE,
         "sleep_target": 0x08006C84,
+        "sleep_timer_ram": 0x20000140,
+        "sleep_timer_32": True,
+        "sleep_flag_ram": 0x2000029B,
+        "scal_fn": 0x08005F88,
+        "sp_delays": [0x08002872, 0x0800759E],
         "mode_ram": 0x20000264,
         "btn_scan_caller": 0x08008CAE,
         "btn_scan_target": 0x08005444,
@@ -264,6 +296,11 @@ X5_CONFIGS = [
         "app_init_tail_target": 0x08006404,
         "sleep_caller": 0x0800A9C4,
         "sleep_target": 0x0800737C,
+        "sleep_timer_ram": 0x2000015A,
+        "sleep_timer_32": False,
+        "sleep_flag_ram": 0x2000019F,
+        "scal_fn": 0x08006464,
+        "sp_delays": [0x0800283A, 0x080097A6],
         "mode_ram": 0x20000169,
         "btn_scan_caller": 0x0800A9B4,
         "btn_scan_target": 0x08005A04,
@@ -271,6 +308,7 @@ X5_CONFIGS = [
             (0x0800A9A6, 0x08006B4C),  # Canon camera state poll
             (0x08005AC2, 0x080060DC),  # Detached right-button long-press TTL<->M toggle
             (0x0800A9B8, 0x08006868),  # Canon camera-menu 2.4G group mode/power sync
+            (0x080073D2, 0x08006904),  # Pre-STOP PA9 camera EXTI wakeup setup
         ],
         "pa12_bypass": (0x0800352A, 0x080045CC, 0x2000015D),
         "pa_ana_mask": 0x030CFC00,  # PA5, PA6, PA7, PA9, PA12
@@ -440,12 +478,30 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ".Lai_ret:",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_sleep: re-apply SC disable right after sleep/wakeup ---",
+        "@ --- hook_sleep: run SCAL + SC re-disable ONLY after actual STOP sleep wakeup ---",
         ".global hook_sleep",
         ".thumb_func",
         "hook_sleep:",
         "    push {r4, lr}",
+        "    movs r4, #0",
+        f"    ldr r0, =0x{cfg['sleep_flag_ram']:08x}",
+        "    ldrb r0, [r0]",
+        "    cmp r0, #0",
+        "    bne .Lslp_will",
+        f"    ldr r0, =0x{cfg['sleep_timer_ram']:08x}",
+        "    ldr r0, [r0]" if cfg["sleep_timer_32"] else "    ldrh r0, [r0]",
+        "    adds r0, r0, #1",
+        "    nop" if cfg["sleep_timer_32"] else "    uxth r0, r0",
+        "    ldr r1, =0x1770",
+        "    cmp r0, r1",
+        "    blo .Lslp_call",
+        ".Lslp_will:",
+        "    movs r4, #1",
+        ".Lslp_call:",
         "    bl fn_orig_sleep",
+        "    cmp r4, #0",
+        "    beq .Lslp_ret",
+        "    bl fn_scal",
         f"    ldr r0, =0x{sc_ram:08x}",
         "    ldrb r0, [r0]",
         "    cmp r0, #0",
@@ -512,6 +568,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "fn_orig_flash_unpack": cfg["flash_unpack"],
         "fn_orig_app_init_tail": cfg["app_init_tail_target"],
         "fn_orig_sleep": cfg["sleep_target"],
+        "fn_scal": cfg["scal_fn"],
         "fn_flash_save_periodic": cfg["flash_save_periodic"],
         "fn_nvic_reset": cfg["nvic_reset"],
         "fn_orig_parse_d0": cfg["parse_d0"],
@@ -599,6 +656,20 @@ def patch_one_x5(img: bytearray, cfg: dict):
     if cfg["pa12_bypass"]:
         caller, orig_read_fn, _ = cfg["pa12_bypass"]
         patch_bl(img, caller, orig_read_fn, syms["hook_pa12_bypass"], f"{name} PA12Bypass")
+
+    # Reliability patches (all 7 X5 firmwares):
+    # 1) ButtonScan sampling 50ms x 2 -> 20ms x 2 (20-40ms crisp debounce, exact 2.5s long-press)
+    bs_off = cfg["btn_scan_target"] - X5_BASE
+    assert bytes(img[bs_off + 0x0E: bs_off + 0x10]) == b"\x04\x28", f"{name} ButtonScan cmp4 mismatch"
+    assert bytes(img[bs_off + 0x66: bs_off + 0x68]) == b"\x32\x28", f"{name} ButtonScan cmp32 mismatch"
+    img[bs_off + 0x0E: bs_off + 0x10] = b"\x01\x28"  # cmp r0, #1 -> 2 * 10ms = 20ms
+    img[bs_off + 0x66: bs_off + 0x68] = b"\x7d\x28"  # cmp r0, #125 -> 125 * 20ms = 2.5s
+
+    # 2) Widen 0xB1 -> 0xC2 inter-packet gap: 500 loops (~0.53ms) -> 2496 loops (~2.65ms)
+    for d_addr in cfg["sp_delays"]:
+        d_off = d_addr - X5_BASE
+        assert bytes(img[d_off: d_off + 4]) == b"\xff\x20\xf5\x30", f"{name} SP delay mismatch at 0x{d_addr:08x}"
+        img[d_off: d_off + 4] = b"\x9c\x20\x00\x01"  # movs r0, #0x9c; lsls r0, r0, #4 (= 2496)
 
     print(f"  {name:7s}: cave 0x{cfg['cave_addr']:08x}..0x{cfg['cave_addr']+len(code):08x} ({len(code):3d}B / {free_avail:4d}B free, margin={free_avail-len(code):4d}B) OK!")
     return syms

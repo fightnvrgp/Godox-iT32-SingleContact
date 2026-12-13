@@ -35,6 +35,8 @@ SC_FLAG_RAM = 0x2000011F
 SC_ICON_PTR_RAM = 0x20001D70
 SC_DIV_PTR_RAM = 0x20001D74
 SC_S7_SHADOW_RAM = 0x20001D78
+RF_WD_CNT_RAM = 0x20001D7C
+SC_BAR_CACHE_RAM = 0x20001D7D
 
 
 def pack_nibbles_4bpp(nib_hex: str) -> bytes:
@@ -188,8 +190,13 @@ sc_update_statusbar_icon:
     cmp r6, r0
     bne .Lsbi_ret
     ldr r0, =0x2000011f
-    ldrb r0, [r0]
-    cmp r0, #0
+    ldrb r5, [r0]
+    ldr r1, =0x20001d7d
+    ldrb r2, [r1]
+    cmp r5, r2
+    beq .Lsbi_align
+    strb r5, [r1]
+    cmp r5, #0
     beq .Lsbi_empty
     ldr r1, =str_icon_sc_bar
     b .Lsbi_set
@@ -198,6 +205,8 @@ sc_update_statusbar_icon:
 .Lsbi_set:
     mov r0, r4
     bl fn_lv_label_set_text
+.Lsbi_align:
+    cbz r5, .Lsbi_ret
     movs r5, #0
     str r5, [sp]
     movs r3, #6
@@ -654,6 +663,8 @@ hook_statusbar_sc_icon:
     bl fn_lv_obj_set_style_text_align
     ldr r0, =0x2000011f
     ldrb r0, [r0]
+    ldr r1, =0x20001d7d
+    strb r0, [r1]
     cmp r0, #0
     beq .Lsb_empty
     ldr r1, =str_icon_sc_bar
@@ -905,6 +916,228 @@ hook_rx_mode_ttl_sc:
 .Lrxm_ignore:
     b.w orig_rx_mode_exit
 
+@ ------------------------------------------------------------------
+@ 11. 2.4G RF / CC2500 RX Reliability Fixes (fixes stock detach lockout!)
+@     A. cc_strobe_helper: clean CC2500 SPI strobe (r0 = strobe byte)
+@     B. hook_cc_init_rx (at 0x0802321c): mask EXTI8 during SPI, write
+@        PKTLEN=4 in IDLE, arm & clear EXTI8 BEFORE SRX (eliminates
+@        stock 700us post-SRX pending-wipe & SPI collision race!)
+@     C. hook_rf_task_rx (at 0x08027566): mask EXTI8 before SyncWord/PA,
+@        and ALWAYS re-enter RX even on ID-only change (fixes stock bug
+@        where ID change left CC2500 stuck in IDLE!)
+@     D. hook_wireless_rx_init (at 0x08031198): atomically sync ID/CH/PA
+@        and shadows on detach -> eliminates redundant 2nd CC2500 init
+@        50ms after detach!
+@     E. hook_rx_watchdog (wrapping 0x08055d72 bl 0x08031814): every
+@        200ms in RX mode, atomically probes CC2500 MARCSTATE (0xF5) &
+@        EXTI->IMR[8] (aborting if EXTI->PR[8] is pending) and auto-
+@        recovers if stuck in IDLE / RXFIFO_OVERFLOW / SLEEP!
+@ ------------------------------------------------------------------
+.thumb_func
+cc_strobe_helper:
+    push {r4, lr}
+    mov r4, r0
+    bl fn_cc_cs_low
+    mov r0, r4
+    bl fn_cc_spi_write
+    ldr r0, =0x40020800
+    mov.w r1, #0x8000
+    bl fn_gpio_set
+    pop {r4, pc}
+
+.global hook_cc_init_rx
+.thumb_func
+hook_cc_init_rx:
+    @ Entry from 0x0802321c inside 0x08023128:
+    @   stack already has {r4, r5, r6, lr} (16B, 8B-aligned)
+    @   r4 = r1 = channel, r5 = 0x40020800 (GPIOC)
+    mov.w r0, #0x100
+    movs r1, #0
+    bl fn_exti_imr_cfg             @ disable EXTI8 before touching SPI!
+    mov r0, r4
+    bl fn_cc_set_ch                @ FREQ2/1/0 for channel
+    movs r0, #10
+    bl fn_delay_us
+    movs r0, #0x36                 @ SIDLE
+    bl cc_strobe_helper
+    movs r0, #0x33                 @ SCAL
+    bl cc_strobe_helper
+    movw r0, #1000
+    bl fn_delay_us                 @ 1ms VCO calibration settle
+    @ Stock RF switch GPIOs (0x0802325c..0x08023272): PA10=0, PB0=1
+    ldr r1, =0x40020000
+    mov.w r0, #0x04000000
+    str r0, [r1, #0x18]
+    ldr r1, =0x40020418
+    movs r0, #1
+    str r0, [r1]
+    nop
+    nop
+    nop
+    nop
+    nop
+    movs r0, #0x3a                 @ SFRX
+    bl cc_strobe_helper
+    movs r1, #4
+    movs r0, #6
+    bl fn_cc_write_reg             @ PKTLEN = 4 while in IDLE
+    bl fn_exti8_enable             @ arm EXTI8 & clear PR[8] BEFORE SRX!
+    movs r0, #0x34                 @ SRX (now live with ZERO blind window!)
+    bl cc_strobe_helper
+    pop {r4, r5, r6, pc}
+
+.global hook_rf_task_rx
+.thumb_func
+hook_rf_task_rx:
+    @ Entry from 0x08027566 inside 0x080273d0: r7 = 0x20000828, sp 8B-aligned
+    ldrb r1, [r7, #0x17]           @ shadow wireless mode
+    cmp r1, #4
+    bne .Lrft_reinit
+    ldrb r1, [r7, #0x0b]           @ shadow ID
+    ldrb r0, [r7, #3]              @ current ID
+    cmp r1, r0
+    bne .Lrft_reinit
+    ldrb r1, [r7, #0x0a]           @ shadow CH
+    ldrb r0, [r7, #1]              @ current CH
+    cmp r1, r0
+    beq .Lrft_done
+.Lrft_reinit:
+    mov.w r0, #0x100
+    movs r1, #0
+    bl fn_exti_imr_cfg             @ mask EXTI8 before SyncWord/PA SPI!
+    ldrb r1, [r7, #0x0b]
+    ldrb r0, [r7, #3]
+    cmp r1, r0
+    bne .Lrft_sync
+    ldrb r1, [r7, #0x17]
+    cmp r1, #4
+    beq .Lrft_pa
+.Lrft_sync:
+    strb r0, [r7, #0x0b]
+    bl fn_sync_scal                @ SyncWord + SCAL (1ms)
+.Lrft_pa:
+    ldrb r0, [r7, #1]
+    strb r0, [r7, #0x0a]
+    movs r0, #4
+    strb r0, [r7, #0x17]
+    movs r0, #0
+    bl fn_pa_scal                  @ SIDLE + PA + SCAL (1ms)
+    ldrb r1, [r7, #1]
+    ldrb r0, [r7]
+    bl fn_cc_init_rx               @ race-free RX init -> re-enables EXTI8 + SRX
+.Lrft_done:
+    b.w orig_rf_task_done
+
+.global hook_wireless_rx_init
+.thumb_func
+hook_wireless_rx_init:
+    @ Wraps 0x08031198 (bl 0x08023118) inside 0x08031094
+    ldr r0, =0x20000828
+    ldrb r1, [r0]
+    cmp r1, #4
+    bne .Lwri_stock
+    push {r4, lr}
+    mov r4, r0
+    mov.w r0, #0x100
+    movs r1, #0
+    bl fn_exti_imr_cfg             @ mask EXTI8 across full detach init
+    ldrb r0, [r4, #3]
+    strb r0, [r4, #0x0b]           @ sync ID shadow
+    bl fn_sync_scal
+    ldrb r0, [r4, #1]
+    strb r0, [r4, #0x0a]           @ sync CH shadow
+    movs r0, #4
+    strb r0, [r4, #0x17]           @ sync mode shadow (prevents 2nd init 50ms later!)
+    movs r0, #0
+    bl fn_pa_scal
+    ldrb r1, [r4, #1]
+    ldrb r0, [r4]
+    bl fn_cc_init_rx
+    pop {r4, pc}
+.Lwri_stock:
+    b.w fn_cc_init_w
+
+.global hook_rx_watchdog
+.thumb_func
+hook_rx_watchdog:
+    @ Wraps 0x08055d72 (bl 0x08031814) in main 5ms loop
+    push {r4, r5, lr}
+    sub sp, #4
+    bl fn_rx_recov                 @ stock RX recovery countdown
+    ldr r4, =0x20000828
+    ldrb r0, [r4]
+    cmp r0, #4
+    bne .Lrwd_reset
+    ldrb r0, [r4, #6]              @ CC2500 init fault
+    cmp r0, #0
+    bne .Lrwd_ret
+    ldrb r0, [r4, #0x19]           @ stock RX recovery active
+    cmp r0, #0
+    bne .Lrwd_ret
+    ldr r0, =0x20000b70            @ sleep flag
+    ldrb r0, [r0]
+    cmp r0, #0
+    bne .Lrwd_ret
+    ldr r0, =0x200000a4            @ active flags (bit 2)
+    ldrb r0, [r0]
+    tst r0, #4
+    beq .Lrwd_ret
+    ldr r0, =0x20000b35            @ flash/TTL pre-flash busy
+    ldrb r0, [r0]
+    cmp r0, #0
+    bne .Lrwd_ret
+    ldr r1, =0x20001d7c            @ RF_WD_CNT_RAM
+    ldrb r0, [r1]
+    adds r0, r0, #1
+    cmp r0, #40                    @ 40 * 5ms = 200ms
+    blo .Lrwd_store
+    movs r0, #0
+    strb r0, [r1]
+    cpsid i
+    ldr r5, =0x40013c14            @ EXTI->PR
+    ldr r0, [r5]
+    tst r0, #0x100                 @ EXTI8 pending? Let ISR process packet!
+    bne .Lrwd_ei
+    bl fn_cc_cs_low
+    movs r0, #0xf5                 @ MARCSTATE (0x35 | 0xC0 burst status read)
+    bl fn_cc_spi_write
+    bl fn_cc_spi_read
+    and r5, r0, #0x1f              @ MARCSTATE[4:0]
+    ldr r0, =0x40020800
+    mov.w r1, #0x8000
+    bl fn_gpio_set                 @ CSn HIGH
+    ldr r0, =0x40013c14            @ re-check EXTI->PR after ~10us probe
+    ldr r0, [r0]
+    tst r0, #0x100                 @ packet finished during probe? Do NOT flush!
+    bne .Lrwd_ei
+    subs r0, r5, #8                @ healthy RX/calibrating: 0x08..0x0F
+    cmp r0, #7
+    bhi .Lrwd_heal
+    ldr r0, =0x40013c00            @ also verify EXTI->IMR bit 8 is armed
+    ldr r0, [r0]
+    tst r0, #0x100
+    bne .Lrwd_ei
+.Lrwd_heal:
+    mov.w r0, #0x100
+    movs r1, #0
+    bl fn_exti_imr_cfg
+    cpsie i
+    ldrb r1, [r4, #1]
+    movs r0, #4
+    bl fn_cc_init_rx               @ atomic SIDLE+SCAL+SFRX+EXTI8+SRX recovery
+    b .Lrwd_ret
+.Lrwd_ei:
+    cpsie i
+    b .Lrwd_ret
+.Lrwd_reset:
+    ldr r1, =0x20001d7c
+    movs r0, #0
+.Lrwd_store:
+    strb r0, [r1]
+.Lrwd_ret:
+    add sp, #4
+    pop {r4, r5, pc}
+
 .ltorg
 
 .align 2
@@ -950,6 +1183,21 @@ IT32_EXTERNS = {
     "orig_phys_mode_cont": 0x08020A84,
     "orig_rx_mode_store": 0x080269DE,
     "orig_rx_mode_exit": 0x08026F04,
+    "orig_rf_task_done": 0x0802746A,
+    "fn_exti8_enable": 0x08018874,
+    "fn_exti_imr_cfg": 0x0803B9C4,
+    "fn_cc_init_w": 0x08023118,
+    "fn_cc_init_rx": 0x08023128,
+    "fn_pa_scal": 0x08026890,
+    "fn_cc_set_ch": 0x0802EA48,
+    "fn_sync_scal": 0x0802EAC8,
+    "fn_rx_recov": 0x08031814,
+    "fn_delay_us": 0x08036C28,
+    "fn_gpio_set": 0x0803D982,
+    "fn_cc_write_reg": 0x0803E3C4,
+    "fn_cc_spi_read": 0x0803E3F8,
+    "fn_cc_spi_write": 0x0803E484,
+    "fn_cc_cs_low": 0x0803E508,
 }
 
 
@@ -1042,6 +1290,55 @@ def patch_it32_main(data: bytearray, glyphs_json_path: str):
     patch_bytes(data, 0x0802D708, "2ef052f9", encode_thumb_bl(0x0802D708, syms["hook_screen0_sc_guard"]), "Pre-Screen0 SC TTL->M guard")
     patch_bytes(data, 0x0802D748, "30f096fc", encode_thumb_bl(0x0802D748, syms["hook_screen2_sc_guard"]), "Pre-Screen2 SC TTL->M guard")
     patch_bytes(data, 0x08026976, "01f0fc01", encode_thumb2_bw(0x08026976, syms["hook_rx_mode_ttl_sc"]), "2.4G RX 0xB1 TTL guard")
+
+    # 3F. 2.4G RF / CC2500 RX & Detach Reliability Fixes (fixes stock detach lockout!)
+    #   1) EXTI9_5_IRQHandler: clear EXTI->PR[8] BEFORE calling RF_RX (0x08022e94 -> SRX),
+    #      so a follow-up packet (0xC2) can never have its pending edge wiped after SRX.
+    exti8_new = (
+        bytes.fromhex("4ff48070c8f80000")
+        + encode_thumb_bl(0x08016BD2, 0x08022E94)
+        + bytes.fromhex("3078012804bfaaf800508bf80050")
+    )
+    patch_bytes(
+        data, 0x08016BCA,
+        "0cf063f93078012804bfaaf800508bf800504ff48070c8f80000",
+        exti8_new, "EXTI8 clear PR[8] before RF_RX/SRX",
+    )
+    #   2) CC2500_Init_RX (0x0802321c): mask EXTI8 during SPI, arm EXTI8 BEFORE SRX (no 700us blind wipe)
+    patch_bytes(
+        data, 0x0802321C, "08460bf013fc",
+        encode_thumb2_bw(0x0802321C, syms["hook_cc_init_rx"]) + b"\x00\xbf",
+        "CC2500_Init_RX race-free EXTI8/SRX",
+    )
+    #   3) RF_Task RX branch (0x08027566): mask EXTI8 during SyncWord/PA + re-enter RX on ID change
+    patch_bytes(
+        data, 0x08027566, "f97af8788142",
+        encode_thumb2_bw(0x08027566, syms["hook_rf_task_rx"]) + b"\x00\xbf",
+        "RF_Task RX safe SyncWord/PA/RX",
+    )
+    #   4) Wireless change (0x08031198): atomic detach RX init + shadow sync (eliminates 50ms double-init)
+    patch_bytes(
+        data, 0x08031198, "f1f7beff",
+        encode_thumb_bl(0x08031198, syms["hook_wireless_rx_init"]),
+        "Wireless change atomic RX init",
+    )
+    #   5) RX_Recov (0x08031834): route post-TTL RX recovery through race-free CC2500_Init_RX
+    rx_recov_new = (
+        bytes.fromhex("49780420bde87040")
+        + encode_thumb2_bw(0x0803183C, 0x08023128)
+    )
+    patch_bytes(
+        data, 0x08031834, "36240cf067fe20460cf022fe",
+        rx_recov_new, "RX_Recov via race-free CC2500_Init_RX",
+    )
+    #   6) Main 5ms loop (0x08055d72): 200ms atomic MARCSTATE/EXTI8 RX watchdog
+    patch_bytes(
+        data, 0x08055D72, "dbf74ffd",
+        encode_thumb_bl(0x08055D72, syms["hook_rx_watchdog"]),
+        "200ms CC2500 MARCSTATE RX watchdog",
+    )
+    #   7) Detach debounce (0x0801ca64): 8*40ms (320ms) -> 4*40ms (160ms, RX ready at ~180ms < X5 210ms!)
+    patch_bytes(data, 0x0801CA64, "0828", bytes.fromhex("0428"), "Detach debounce 320ms -> 160ms")
 
     return syms, font_map
 

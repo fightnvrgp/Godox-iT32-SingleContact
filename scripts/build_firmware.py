@@ -158,7 +158,14 @@ def main():
         (0x0802D708, "BL", it32_syms["hook_screen0_sc_guard"]),
         (0x0802D748, "BL", it32_syms["hook_screen2_sc_guard"]),
         (0x08026976, "B.W", it32_syms["hook_rx_mode_ttl_sc"]),
+        (0x08016BD2, "BL", 0x08022E94),
+        (0x0802321C, "B.W", it32_syms["hook_cc_init_rx"]),
+        (0x08027566, "B.W", it32_syms["hook_rf_task_rx"]),
+        (0x08031198, "BL", it32_syms["hook_wireless_rx_init"]),
+        (0x0803183C, "B.W", 0x08023128),
+        (0x08055D72, "BL", it32_syms["hook_rx_watchdog"]),
     ]
+    assert final[0x0801CA64 - IT32_BASE: 0x0801CA66 - IT32_BASE] == b"\x04\x28", "Detach debounce patch mismatch!"
     for addr, ekind, etgt in it32_checks:
         kind, tgt = decode_thumb_branch(final, addr, addr - IT32_BASE)
         assert kind == ekind and tgt == etgt, f"iT32 branch mismatch @ 0x{addr:08x}: {kind} 0x{tgt:08x} != {ekind} 0x{etgt:08x}"
@@ -195,7 +202,13 @@ def main():
         for addr, etgt in bl_checks:
             kind, tgt = decode_thumb_branch(new_x5, addr, addr - X5_BASE)
             assert kind == "BL" and tgt == etgt, f"{name} BL mismatch @ 0x{addr:08x}"
-        print(f"  [PASS] {name:7s}: {len(bl_checks)} BL hooks verified | auto-upgrade sum 0x{s_orig:08x} -> 0x{s_new:08x}")
+        bs_off = cfg["btn_scan_target"] - X5_BASE
+        assert new_x5[bs_off + 0x0E: bs_off + 0x10] == b"\x01\x28", f"{name} ButtonScan 20ms mismatch"
+        assert new_x5[bs_off + 0x66: bs_off + 0x68] == b"\x7d\x28", f"{name} ButtonScan 2.5s mismatch"
+        for d_addr in cfg["sp_delays"]:
+            d_off = d_addr - X5_BASE
+            assert new_x5[d_off: d_off + 4] == b"\x9c\x20\x00\x01", f"{name} SP delay mismatch @ 0x{d_addr:08x}"
+        print(f"  [PASS] {name:7s}: {len(bl_checks)} BL hooks + 20ms debounce + 2.65ms RF gap verified | auto-upgrade sum 0x{s_orig:08x} -> 0x{s_new:08x}")
 
     assert final[0x0DC800:0x0E1000] == orig[0x0DC800:0x0E1000]
     print("  [PASS] X5Cm_2 partition intact (100% byte-for-byte stock transparent AD-E1 21-pin -> 5-pin bridge)")
