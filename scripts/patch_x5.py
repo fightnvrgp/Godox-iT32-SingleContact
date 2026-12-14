@@ -58,7 +58,6 @@ X5_CONFIGS = [
         "exti_mask": 0x0041,        # EXTI0 | EXTI6
         "nvic_icer": 0x02000020,    # IRQ5 (EXTI0_1) | IRQ25 (SPI1)
         "periph_cr1": (0x40013000, 0x40),  # SPI1 SPE
-        "poll_d0": 0x08006F08,
         "wake_struct": 0x2000018F,
         "pa15_wake_beq": (0x08006A16, 0xD0E7),
     },
@@ -104,7 +103,6 @@ X5_CONFIGS = [
         "exti_mask": 0x0003,        # EXTI0 | EXTI1
         "nvic_icer": 0x02000020,    # IRQ5 | IRQ25
         "periph_cr1": (0x40013000, 0x40),
-        "poll_d0": 0x080071D8,
         "wake_struct": 0x20000199,
         "pa15_wake_beq": (0x08006D8A, 0xD0E7),
     },
@@ -152,7 +150,6 @@ X5_CONFIGS = [
         "exti_mask": 0x0000,
         "nvic_icer": 0x08000000,    # IRQ27 (USART1)
         "periph_cr1": (0x40013800, 0x01),  # USART1 UE
-        "poll_d0": 0x080067D8,
         "wake_struct": 0x200001DF,
         "pa15_wake_beq": (0x0800637A, 0xD0E7),
     },
@@ -200,7 +197,6 @@ X5_CONFIGS = [
         "exti_mask": 0x1200,        # EXTI9 | EXTI12
         "nvic_icer": 0x02000000,    # IRQ25 (SPI1)
         "periph_cr1": (0x40013000, 0x40),
-        "poll_d0": 0x080078E0,
         "wake_struct": 0x200001B5,
         "pa15_wake_beq": (0x080073B4, 0xD0E7),
     },
@@ -247,7 +243,6 @@ X5_CONFIGS = [
         "exti_mask": 0x0003,        # EXTI0 | EXTI1
         "nvic_icer": 0x02000020,    # IRQ5 | IRQ25
         "periph_cr1": (0x40013000, 0x40),
-        "poll_d0": 0x080085EC,
         "wake_struct": 0x2000018D,
         "pa15_wake_beq": (0x08007FFA, 0xD047),
     },
@@ -294,7 +289,6 @@ X5_CONFIGS = [
         "exti_mask": 0x0003,        # EXTI0 | EXTI1
         "nvic_icer": 0x02000020,    # IRQ5 | IRQ25
         "periph_cr1": (0x40013000, 0x40),
-        "poll_d0": 0x080072B0,
         "wake_struct": 0x200002B7,
         "pa15_wake_beq": (0x08006E4A, 0xD0D6),
     },
@@ -342,7 +336,6 @@ X5_CONFIGS = [
         "exti_mask": 0x1200,        # EXTI9 | EXTI12
         "nvic_icer": 0x02000000,    # IRQ25 (SPI1) only (keep USART2/X5Cm_2 untouched)
         "periph_cr1": (0x40013000, 0x40),
-        "poll_d0": 0x080079DC,
         "wake_struct": 0x200001B5,
         "pa15_wake_beq": (0x080074B0, 0xD083),
     },
@@ -558,7 +551,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    bl sc_apply_if_on",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_sleep: sync SC auto-sleep + live 0xD0 probe on dock wake ---",
+        "@ --- hook_sleep: sync SC auto-sleep + VBUS (PB8) guard on dock wake ---",
         "@   Auto Off 0=OFF (never), 1=30m (div 60), 2=60m (div 120), 3=90m (div 180)",
         ".global hook_sleep",
         ".thumb_func",
@@ -611,32 +604,13 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    ldrb r2, [r0, #2]",
         "    orrs r1, r2",
         "    beq .Lslp_woke",
-        "    movs r4, #80",
-        "    movs r5, #2",
-        ".Lprobe_loop:",
-        "    ldr r0, =0x40003000",
-        "    ldr r1, =0x0000aaaa",
-        "    str r1, [r0]",
-        "    movs r0, #0xb0",
+        "    movs r0, #0x38",
         "    lsls r0, r0, #8",
         "    bl fn_cc_delay",
         "    ldr r0, =0x48000400",
         "    ldr r0, [r0, #0x10]",
         "    lsls r0, r0, #23",
-        "    bpl .Lprobe_pb8_low",
-        "    subs r5, r5, #1",
-        "    beq .Lprobe_resleep",
-        "    b .Lprobe_next",
-        ".Lprobe_pb8_low:",
-        "    movs r5, #2",
-        "    bl fn_poll_d0",
-        "    cmp r0, #0",
-        "    beq .Lslp_woke",
-        ".Lprobe_next:",
-        "    subs r4, r4, #1",
-        "    bne .Lprobe_loop",
-        ".Lprobe_resleep:",
-        "    ldrb r4, [r6]",
+        "    bpl .Lslp_woke",
         *emit_strb_from("r6", X5_DIV_RAM, "r4", "r1", cfg["sleep_flag_ram"]),
         "    b .Lslp_call",
         ".Lslp_woke:",
@@ -710,7 +684,6 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "fn_flash_save_periodic": cfg["flash_save_periodic"],
         "fn_nvic_reset": cfg["nvic_reset"],
         "fn_orig_parse_d0": cfg["parse_d0"],
-        "fn_poll_d0": cfg["poll_d0"],
     }
 
     # Optional main-loop skip guards

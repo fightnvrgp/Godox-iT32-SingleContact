@@ -222,7 +222,6 @@ def main():
         expected_wake_bls = [
             cfg["sleep_target"],
             cfg["cc_delay"],
-            cfg["poll_d0"],
             cfg["cc_gpio_init"],
             cfg["cc_strobe"],
             cfg["cc_delay"],
