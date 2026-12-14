@@ -40,8 +40,8 @@
 | --- | --- |
 | 原厂底包 MD5 | `fb7063e25ebc0803b3a3d6edc4afcdf6` |
 | 成品大小 | `921,640` bytes (`0xE1028`) |
-| 成品 SHA-256 | `a844bc970f04b4dafa7ac7dfe781f9e9381922c6a1b4c4747b6974493e4a71ec` |
-| Payload MD5（G3 校验尾） | `38ce2078a5b95597b3027d03084f4fdb` |
+| 成品 SHA-256 | `7babfe3e63efcde49b1bbaf9bb58b258041843c32922b08d0321919b04b55842` |
+| Payload MD5（G3 校验尾） | `0a6aec0f844668e6a2cdb20396ffdb9f` |
 | `X5Cm_2` SHA-256 | `9f4e43f6da32bf65dfb5ef7cffe1ae7ed243517224406c3a739827502bd2ddc0`（与原厂一致） |
 
 1. 在 iT32 打开 `大菜单 → 设备信息`，插入 USB 点击 `固件升级` 并按住 `SET` 键 1 秒进入升级模式。

@@ -1170,13 +1170,12 @@ hook_boot_dock_sync:
     cmp r0, #4
     it ne
     strbne.w r7, [r6, #0x37]
+.Lbds_set3:
     b.w orig_boot_dock_set3
 .Lbds_other:
     cmp r0, #1
     beq .Lbds_set3
     b.w orig_boot_dock_skip
-.Lbds_set3:
-    b.w orig_boot_dock_set3
 
 @ ------------------------------------------------------------------
 @ 12b. Boot Dock-State Sync — Direction B (at 0x0801ca6c)
