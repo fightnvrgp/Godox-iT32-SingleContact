@@ -40,6 +40,9 @@ X5_CONFIGS = [
         "sleep_timer_32": False,
         "sleep_flag_ram": 0x20000184,
         "scal_fn": 0x08005C58,
+        "cc_gpio_init": 0x08005134,
+        "cc_strobe": 0x08008A70,
+        "cc_delay": 0x08008758,
         "sp_delays": [0x080028CA, 0x080075C2],
         "mode_ram": 0x2000014A,
         "btn_scan_caller": 0x08008C36,
@@ -84,6 +87,9 @@ X5_CONFIGS = [
         "sleep_timer_32": False,
         "sleep_flag_ram": 0x20000184,
         "scal_fn": 0x08005D34,
+        "cc_gpio_init": 0x08005240,
+        "cc_strobe": 0x08008F00,
+        "cc_delay": 0x08008BE6,
         "sp_delays": [0x08002872, 0x080074C6],
         "mode_ram": 0x2000014E,
         "btn_scan_caller": 0x080090C6,
@@ -127,6 +133,9 @@ X5_CONFIGS = [
         "sleep_timer_32": False,
         "sleep_flag_ram": 0x200001CB,
         "scal_fn": 0x08005C8C,
+        "cc_gpio_init": 0x080051BC,
+        "cc_strobe": 0x080085B4,
+        "cc_delay": 0x0800829A,
         "sp_delays": [0x0800283A, 0x08006AFA],
         "mode_ram": 0x20000193,
         "btn_scan_caller": 0x08008782,
@@ -172,6 +181,9 @@ X5_CONFIGS = [
         "sleep_timer_32": False,
         "sleep_flag_ram": 0x2000019F,
         "scal_fn": 0x08006340,
+        "cc_gpio_init": 0x0800587C,
+        "cc_strobe": 0x0800A304,
+        "cc_delay": 0x08009FEA,
         "sp_delays": [0x0800283A, 0x080096AA],
         "mode_ram": 0x20000169,
         "btn_scan_caller": 0x0800A4D8,
@@ -217,6 +229,9 @@ X5_CONFIGS = [
         "sleep_timer_32": False,
         "sleep_flag_ram": 0x2000016D,
         "scal_fn": 0x0800683C,
+        "cc_gpio_init": 0x08005CD4,
+        "cc_strobe": 0x0800B48C,
+        "cc_delay": 0x0800B154,
         "sp_delays": [0x08002878, 0x08008A68],
         "mode_ram": 0x20000130,
         "btn_scan_caller": 0x0800B6FE,
@@ -261,6 +276,9 @@ X5_CONFIGS = [
         "sleep_timer_32": True,
         "sleep_flag_ram": 0x2000029B,
         "scal_fn": 0x08005F88,
+        "cc_gpio_init": 0x080053B0,
+        "cc_strobe": 0x08008AE8,
+        "cc_delay": 0x080087D0,
         "sp_delays": [0x08002872, 0x0800759E],
         "mode_ram": 0x20000264,
         "btn_scan_caller": 0x08008CAE,
@@ -305,6 +323,9 @@ X5_CONFIGS = [
         "sleep_timer_32": False,
         "sleep_flag_ram": 0x2000019F,
         "scal_fn": 0x08006464,
+        "cc_gpio_init": 0x08005970,
+        "cc_strobe": 0x0800A7DC,
+        "cc_delay": 0x0800A4C2,
         "sp_delays": [0x0800283A, 0x080097A6],
         "mode_ram": 0x20000169,
         "btn_scan_caller": 0x0800A9B4,
@@ -539,6 +560,14 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    movs r0, #0",
         f"    ldr r1, =0x{X5_DIV_RAM:08x}",
         "    strb r0, [r1]",
+        "    bl fn_cc_gpio_init",      # restore CC2500 SPI pins (PB15=LOW, PF6=IN pull-down)
+        "    movs r0, #0x36",           # SIDLE #1: trigger XOSC wakeup from SPWD safely
+        "    bl fn_cc_strobe",
+        "    movs r0, #0x7d",
+        "    lsls r0, r0, #3",          # 1000 loops (~1.06ms >> 250us max CC2500 XOSC startup)
+        "    bl fn_cc_delay",
+        "    movs r0, #0x36",           # SIDLE #2: guaranteed IDLE with XOSC ready
+        "    bl fn_cc_strobe",
         "    bl fn_scal",
         f"    ldr r0, =0x{sc_ram:08x}",
         "    ldrb r0, [r0]",
@@ -619,6 +648,9 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "fn_orig_flash_unpack": cfg["flash_unpack"],
         "fn_orig_app_init_tail": cfg["app_init_tail_target"],
         "fn_orig_sleep": cfg["sleep_target"],
+        "fn_cc_gpio_init": cfg["cc_gpio_init"],
+        "fn_cc_strobe": cfg["cc_strobe"],
+        "fn_cc_delay": cfg["cc_delay"],
         "fn_scal": cfg["scal_fn"],
         "fn_flash_save_periodic": cfg["flash_save_periodic"],
         "fn_nvic_reset": cfg["nvic_reset"],
@@ -688,6 +720,13 @@ def patch_one_x5(img: bytearray, cfg: dict):
     cave_off = cfg["cave_addr"] - X5_BASE
     free_avail = cfg["size"] - cave_off
     assert all(b == 0xFF for b in img[cave_off:]), f"{name}: cave region 0x{cfg['cave_addr']:08x} not 0xFF!"
+
+    cc_gpio_off = cfg["cc_gpio_init"] - X5_BASE
+    cc_strb_off = cfg["cc_strobe"] - X5_BASE
+    cc_dly_off = cfg["cc_delay"] - X5_BASE
+    assert bytes(img[cc_gpio_off: cc_gpio_off + 4]) == b"\x70\xb5\x20\x4c", f"{name} cc_gpio_init prologue mismatch"
+    assert bytes(img[cc_strb_off: cc_strb_off + 4]) == b"\x10\xb5\x04\x46", f"{name} cc_strobe prologue mismatch"
+    assert bytes(img[cc_dly_off: cc_dly_off + 4]) == b"\x40\x1e\x80\xb2", f"{name} cc_delay prologue mismatch"
 
     asm_src, externs = generate_x5_asm(cfg)
     code, syms = assemble_thumb(asm_src, cfg["cave_addr"], externs, "thumbv6m-none-eabi")
