@@ -16,6 +16,7 @@
 - Option 1 Mode Logic: ON forces TTL->M, Touch/Physical Mode keys cycle M<->Multi (skip TTL),
   OFF retains current M/Multi; FlashLoad & Wireless transitions enforce non-TTL when SC is ON
 - Flash persistence (byte 0x4F bit 7), Factory Reset clear, docked 0xD0 bits 7:5 sync (SC + Auto Off), Flash_Fire safety
+- 2.4G RF / CC2500 RX reliability fixes (200ms MARCSTATE watchdog, 160ms detach debounce) + bidirectional Boot Dock-State Auto-Sync
 """
 import json
 import struct
@@ -1149,6 +1150,60 @@ hook_rx_watchdog:
     add sp, #4
     pop {r4, r5, pc}
 
+@ ------------------------------------------------------------------
+@ 12a. Boot Dock-State Sync — Direction A (at 0x08028bba)
+@      Original: ldrb.w r0, [r6, #0x38]
+@      When booting docked ([r6, #0x38] == 2) and X5 sends 0xD0:
+@        - If [0x20000828] != 4 (already docked 0/3): set [r6, #0x37] = r7 (stock!)
+@        - If [0x20000828] == 4 (powered off detached): leave [r6, #0x37] = 0 so
+@          0x0801cb96 automatically runs the standard detached->docked transition.
+@      Clobbers only r0 (preserves r1..r12).
+@ ------------------------------------------------------------------
+.global hook_boot_dock_sync
+.thumb_func
+hook_boot_dock_sync:
+    ldrb.w r0, [r6, #0x38]
+    cmp r0, #2
+    bne .Lbds_other
+    ldr r0, =0x20000828
+    ldrb r0, [r0]
+    cmp r0, #4
+    it ne
+    strbne.w r7, [r6, #0x37]
+    b.w orig_boot_dock_set3
+.Lbds_other:
+    cmp r0, #1
+    beq .Lbds_set3
+    b.w orig_boot_dock_skip
+.Lbds_set3:
+    b.w orig_boot_dock_set3
+
+@ ------------------------------------------------------------------
+@ 12b. Boot Dock-State Sync — Direction B (at 0x0801ca6c)
+@      Original: ldrb.w r0, [r6, #0x38]; cmp r0, #3; bne 0x0801cb60
+@      When booting detached ([r6, #0x38] == 0xFF) and PC13 is LOW for 160ms:
+@        - If [0x20000828] == 4 (already detached): jump to 0x0801cb60 (stock!)
+@        - If [0x20000828] != 4 (powered off docked 0/3): jump to 0x0801ca74 so
+@          stock detach flow saves old mode in [r6, #0x3f] and switches to RX (4).
+@      Clobbers only r0.
+@ ------------------------------------------------------------------
+.global hook_boot_detach_sync
+.thumb_func
+hook_boot_detach_sync:
+    ldrb.w r0, [r6, #0x38]
+    cmp r0, #3
+    beq .Lbdt_detach
+    cmp r0, #0xff
+    bne .Lbdt_skip
+    ldr r0, =0x20000828
+    ldrb r0, [r0]
+    cmp r0, #4
+    beq .Lbdt_skip
+.Lbdt_detach:
+    b.w orig_boot_detach_run
+.Lbdt_skip:
+    b.w orig_boot_detach_skip
+
 .ltorg
 
 .align 2
@@ -1209,6 +1264,10 @@ IT32_EXTERNS = {
     "fn_cc_spi_read": 0x0803E3F8,
     "fn_cc_spi_write": 0x0803E484,
     "fn_cc_cs_low": 0x0803E508,
+    "orig_boot_dock_set3": 0x08028BD0,
+    "orig_boot_dock_skip": 0x08028BD4,
+    "orig_boot_detach_run": 0x0801CA74,
+    "orig_boot_detach_skip": 0x0801CB60,
 }
 
 
@@ -1350,6 +1409,18 @@ def patch_it32_main(data: bytearray, glyphs_json_path: str):
     )
     #   7) Detach debounce (0x0801ca64): 8*40ms (320ms) -> 4*40ms (160ms, RX ready at ~180ms < X5 210ms!)
     patch_bytes(data, 0x0801CA64, "0828", bytes.fromhex("0428"), "Detach debounce 320ms -> 160ms")
+
+    # 3G. Boot Dock-State Auto-Sync (Direction A + Direction B)
+    patch_bytes(
+        data, 0x08028BBA, "96f83800",
+        encode_thumb2_bw(0x08028BBA, syms["hook_boot_dock_sync"]),
+        "Boot dock-state sync (detached->docked)",
+    )
+    patch_bytes(
+        data, 0x0801CA6C, "96f83800032875d1",
+        encode_thumb2_bw(0x0801CA6C, syms["hook_boot_detach_sync"]) + b"\x00\xbf\x00\xbf",
+        "Boot dock-state sync (docked->detached)",
+    )
 
     return syms, font_map
 

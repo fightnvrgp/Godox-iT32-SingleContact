@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Patch all 7 embedded X5 Cortex-M0 firmwares for Single Contact Mode."""
+import struct
 import sys
 
 from pathlib import Path
@@ -44,8 +45,6 @@ X5_CONFIGS = [
         "cc_strobe": 0x08008A70,
         "cc_delay": 0x08008758,
         "sp_delays": [0x080028CA, 0x080075C2],
-        "mode_ram": 0x2000014A,
-        "btn_scan_caller": 0x08008C36,
         "btn_scan_target": 0x080051C8,
         "skip_calls": [
             (0x08008C4A, 0x08005F30),  # Nikon PA7 ready pulse
@@ -59,7 +58,9 @@ X5_CONFIGS = [
         "exti_mask": 0x0041,        # EXTI0 | EXTI6
         "nvic_icer": 0x02000020,    # IRQ5 (EXTI0_1) | IRQ25 (SPI1)
         "periph_cr1": (0x40013000, 0x40),  # SPI1 SPE
-        "periph2_cr1": None,
+        "poll_d0": 0x08006F08,
+        "wake_struct": 0x2000018F,
+        "pa15_wake_beq": (0x08006A16, 0xD0E7),
     },
     {
         "name": "X5F",
@@ -91,8 +92,6 @@ X5_CONFIGS = [
         "cc_strobe": 0x08008F00,
         "cc_delay": 0x08008BE6,
         "sp_delays": [0x08002872, 0x080074C6],
-        "mode_ram": 0x2000014E,
-        "btn_scan_caller": 0x080090C6,
         "btn_scan_target": 0x080052D4,
         "skip_calls": [
             (0x08005392, 0x08005970),  # Detached right-button long-press TTL<->M toggle
@@ -105,7 +104,9 @@ X5_CONFIGS = [
         "exti_mask": 0x0003,        # EXTI0 | EXTI1
         "nvic_icer": 0x02000020,    # IRQ5 | IRQ25
         "periph_cr1": (0x40013000, 0x40),
-        "periph2_cr1": None,
+        "poll_d0": 0x080071D8,
+        "wake_struct": 0x20000199,
+        "pa15_wake_beq": (0x08006D8A, 0xD0E7),
     },
     {
         "name": "X5O",
@@ -137,8 +138,6 @@ X5_CONFIGS = [
         "cc_strobe": 0x080085B4,
         "cc_delay": 0x0800829A,
         "sp_delays": [0x0800283A, 0x08006AFA],
-        "mode_ram": 0x20000193,
-        "btn_scan_caller": 0x08008782,
         "btn_scan_target": 0x08005250,
         "skip_calls": [
             (0x08008768, 0x080074D8),  # Olympus USART1/PA5 handshake poll
@@ -153,7 +152,9 @@ X5_CONFIGS = [
         "exti_mask": 0x0000,
         "nvic_icer": 0x08000000,    # IRQ27 (USART1)
         "periph_cr1": (0x40013800, 0x01),  # USART1 UE
-        "periph2_cr1": None,
+        "poll_d0": 0x080067D8,
+        "wake_struct": 0x200001DF,
+        "pa15_wake_beq": (0x0800637A, 0xD0E7),
     },
     {
         "name": "X5C",
@@ -185,8 +186,6 @@ X5_CONFIGS = [
         "cc_strobe": 0x0800A304,
         "cc_delay": 0x08009FEA,
         "sp_delays": [0x0800283A, 0x080096AA],
-        "mode_ram": 0x20000169,
-        "btn_scan_caller": 0x0800A4D8,
         "btn_scan_target": 0x08005910,
         "skip_calls": [
             (0x0800A4CA, 0x08006A28),  # Canon camera state poll
@@ -201,7 +200,9 @@ X5_CONFIGS = [
         "exti_mask": 0x1200,        # EXTI9 | EXTI12
         "nvic_icer": 0x02000000,    # IRQ25 (SPI1)
         "periph_cr1": (0x40013000, 0x40),
-        "periph2_cr1": None,
+        "poll_d0": 0x080078E0,
+        "wake_struct": 0x200001B5,
+        "pa15_wake_beq": (0x080073B4, 0xD0E7),
     },
     {
         "name": "X5S",
@@ -233,8 +234,6 @@ X5_CONFIGS = [
         "cc_strobe": 0x0800B48C,
         "cc_delay": 0x0800B154,
         "sp_delays": [0x08002878, 0x08008A68],
-        "mode_ram": 0x20000130,
-        "btn_scan_caller": 0x0800B6FE,
         "btn_scan_target": 0x08005D68,
         "skip_calls": [
             (0x0800B70E, 0x08009FA8),  # Sony MI-shoe state machine / PA9=0 reconnect
@@ -248,7 +247,9 @@ X5_CONFIGS = [
         "exti_mask": 0x0003,        # EXTI0 | EXTI1
         "nvic_icer": 0x02000020,    # IRQ5 | IRQ25
         "periph_cr1": (0x40013000, 0x40),
-        "periph2_cr1": None,
+        "poll_d0": 0x080085EC,
+        "wake_struct": 0x2000018D,
+        "pa15_wake_beq": (0x08007FFA, 0xD047),
     },
     {
         "name": "X5L",
@@ -280,8 +281,6 @@ X5_CONFIGS = [
         "cc_strobe": 0x08008AE8,
         "cc_delay": 0x080087D0,
         "sp_delays": [0x08002872, 0x0800759E],
-        "mode_ram": 0x20000264,
-        "btn_scan_caller": 0x08008CAE,
         "btn_scan_target": 0x08005444,
         "skip_calls": [
             (0x08008CC2, 0x08007820),  # Leica camera handshake poll
@@ -295,7 +294,9 @@ X5_CONFIGS = [
         "exti_mask": 0x0003,        # EXTI0 | EXTI1
         "nvic_icer": 0x02000020,    # IRQ5 | IRQ25
         "periph_cr1": (0x40013000, 0x40),
-        "periph2_cr1": None,
+        "poll_d0": 0x080072B0,
+        "wake_struct": 0x200002B7,
+        "pa15_wake_beq": (0x08006E4A, 0xD0D6),
     },
     {
         "name": "X5Cm_1",
@@ -327,8 +328,6 @@ X5_CONFIGS = [
         "cc_strobe": 0x0800A7DC,
         "cc_delay": 0x0800A4C2,
         "sp_delays": [0x0800283A, 0x080097A6],
-        "mode_ram": 0x20000169,
-        "btn_scan_caller": 0x0800A9B4,
         "btn_scan_target": 0x08005A04,
         "skip_calls": [
             (0x0800A9A6, 0x08006B4C),  # Canon camera state poll
@@ -343,9 +342,54 @@ X5_CONFIGS = [
         "exti_mask": 0x1200,        # EXTI9 | EXTI12
         "nvic_icer": 0x02000000,    # IRQ25 (SPI1) only (keep USART2/X5Cm_2 untouched)
         "periph_cr1": (0x40013000, 0x40),
-        "periph2_cr1": None,
+        "poll_d0": 0x080079DC,
+        "wake_struct": 0x200001B5,
+        "pa15_wake_beq": (0x080074B0, 0xD083),
     },
 ]
+
+def emit_addr_from(base_reg: str, base_val: int, dst_reg: str, addr: int) -> list[str]:
+    d = addr - base_val
+    if 0 <= d <= 255:
+        if dst_reg == base_reg:
+            return [f"    adds {dst_reg}, #{d}"] if d else []
+        if d <= 7:
+            return [f"    adds {dst_reg}, {base_reg}, #{d}"]
+        return [f"    mov {dst_reg}, {base_reg}", f"    adds {dst_reg}, #{d}"]
+    return [f"    ldr {dst_reg}, =0x{addr:08x}"]
+
+
+def emit_sram(dst_reg: str, addr: int) -> list[str]:
+    d = addr - X5_DIV_RAM
+    if 0 < d <= 255:
+        return [f"    ldr {dst_reg}, =0x{X5_DIV_RAM:08x}", f"    adds {dst_reg}, #{d}"]
+    return [f"    ldr {dst_reg}, =0x{addr:08x}"]
+
+
+def emit_ldrb_from(base_reg: str, base_val: int, dst_reg: str, tmp_reg: str, addr: int) -> list[str]:
+    d = addr - base_val
+    if 0 <= d <= 31:
+        return [f"    ldrb {dst_reg}, [{base_reg}, #{d}]"]
+    if 0 < d <= 255:
+        return [f"    movs {tmp_reg}, #{d}", f"    ldrb {dst_reg}, [{base_reg}, {tmp_reg}]"]
+    return [f"    ldr {tmp_reg}, =0x{addr:08x}", f"    ldrb {dst_reg}, [{tmp_reg}]"]
+
+
+def emit_strb_from(base_reg: str, base_val: int, src_reg: str, tmp_reg: str, addr: int) -> list[str]:
+    d = addr - base_val
+    if 0 <= d <= 31:
+        return [f"    strb {src_reg}, [{base_reg}, #{d}]"]
+    if 0 < d <= 255:
+        return [f"    movs {tmp_reg}, #{d}", f"    strb {src_reg}, [{base_reg}, {tmp_reg}]"]
+    return [f"    ldr {tmp_reg}, =0x{addr:08x}", f"    strb {src_reg}, [{tmp_reg}]"]
+
+
+def emit_ldr_timer_from(base_reg: str, base_val: int, dst_reg: str, tmp_reg: str, addr: int, is_32: bool) -> list[str]:
+    d = addr - base_val
+    op = "ldr" if is_32 else "ldrh"
+    if 0 < d <= 255:
+        return [f"    movs {tmp_reg}, #{d}", f"    {op} {dst_reg}, [{base_reg}, {tmp_reg}]"]
+    return [f"    ldr {tmp_reg}, =0x{addr:08x}", f"    {op} {dst_reg}, [{tmp_reg}]"]
 
 
 def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
@@ -354,18 +398,32 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ".syntax unified",
         ".thumb",
         "",
-        "@ --- sc_apply_disable: silence camera handshake pins & peripherals ---",
+        "@ --- sc_apply_if_on / sc_apply_disable: silence camera handshake pins & peripherals ---",
+        ".global sc_apply_if_on",
+        ".thumb_func",
+        "sc_apply_if_on:",
+        f"    ldr r0, =0x{sc_ram:08x}",
+        "    ldrb r0, [r0]",
+        "    cmp r0, #0",
+        "    beq .Ldis_ret",
         ".global sc_apply_disable",
         ".thumb_func",
         "sc_apply_disable:",
-        "    push {r4, lr}",
         "    movs r0, #0",
-        f"    ldr r1, =0x{cfg['cam_conn']:08x}",
+        *emit_sram("r1", cfg["cam_conn"]),
         "    strb r0, [r1]",
     ]
+    cur = cfg["cam_conn"]
     for zaddr in cfg["extra_zero_ram"]:
-        lines.append(f"    ldr r1, =0x{zaddr:08x}")
-        lines.append("    strb r0, [r1]")
+        d = zaddr - cur
+        if 0 <= d <= 31:
+            lines.append(f"    strb r0, [r1, #{d}]")
+        elif 0 < d <= 255:
+            lines += [f"    adds r1, #{d}", "    strb r0, [r1]"]
+            cur = zaddr
+        else:
+            lines += [f"    ldr r1, =0x{zaddr:08x}", "    strb r0, [r1]"]
+            cur = zaddr
 
     # Disable NVIC camera IRQs
     if cfg["nvic_icer"]:
@@ -378,9 +436,12 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
     # Disable camera EXTI lines & clear pending (NEVER touch EXTI11 PA11!)
     if cfg["exti_mask"]:
         assert (cfg["exti_mask"] & (1 << 11)) == 0, "NEVER mask EXTI11!"
+        lines += ["    ldr r1, =0x40010400"]
+        if cfg["exti_mask"] <= 0xFF:
+            lines.append(f"    movs r2, #0x{cfg['exti_mask']:x}")
+        else:
+            lines.append(f"    ldr r2, =0x{cfg['exti_mask']:08x}")
         lines += [
-            "    ldr r1, =0x40010400",
-            f"    ldr r2, =0x{cfg['exti_mask']:08x}",
             "    ldr r3, [r1]",
             "    bics r3, r2",
             "    str r3, [r1]",
@@ -396,21 +457,13 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    bics r2, r3",
         "    str r2, [r1]",
     ]
-    if cfg["periph2_cr1"]:
-        p2_addr, p2_bit = cfg["periph2_cr1"]
-        lines += [
-            f"    ldr r1, =0x{p2_addr:08x}",
-            "    ldr r2, [r1]",
-            f"    movs r3, #0x{p2_bit:x}",
-            "    bics r2, r3",
-            "    str r2, [r1]",
-        ]
 
     # Float GPIOA camera pins (MODER=11 Analog, PUPDR=00 None)
     if cfg["pa_ana_mask"]:
         assert (cfg["pa_ana_mask"] & (3 << 22)) == 0, "NEVER touch PA11!"
         lines += [
-            "    ldr r1, =0x48000000",
+            "    movs r1, #9",
+            "    lsls r1, r1, #27",
             f"    ldr r2, =0x{cfg['pa_ana_mask']:08x}",
             "    ldr r3, [r1]",
             "    orrs r3, r2",
@@ -420,21 +473,22 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
             "    str r3, [r1, #0xc]",
         ]
 
-    # Drive PA_HIGH_PIN HIGH output if configured (Sony PA9 disconnect / CanonM PA14 X5Cm_2 shutdown)
+    # Drive PA_HIGH_PIN HIGH output if configured (Sony PA9 MI-shoe disconnect)
     if cfg["pa_high_pin"] is not None:
         pin = cfg["pa_high_pin"]
-        bsrr_val = 1 << pin
-        clr_mask = 3 << (2 * pin)
-        out_mask = 1 << (2 * pin)
+        if not cfg["pa_ana_mask"]:
+            lines += ["    movs r1, #9", "    lsls r1, r1, #27"]
         lines += [
-            "    ldr r1, =0x48000000",
-            f"    ldr r2, =0x{bsrr_val:08x}",
+            "    movs r2, #1",
+            f"    lsls r2, r2, #{pin}",
             "    str r2, [r1, #0x18]",   # BSRR set HIGH before output mode
-            f"    ldr r2, =0x{clr_mask:08x}",
+            "    movs r2, #3",
+            f"    lsls r2, r2, #{2 * pin}",
             "    ldr r3, [r1]",
             "    bics r3, r2",
-            f"    ldr r4, =0x{out_mask:08x}",
-            "    orrs r3, r4",
+            "    movs r0, #1",
+            f"    lsls r0, r0, #{2 * pin}",
+            "    orrs r3, r0",
             "    str r3, [r1]",
             "    ldr r3, [r1, #0xc]",
             "    bics r3, r2",
@@ -455,11 +509,12 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ]
 
     lines += [
-        "    pop {r4, pc}",
+        ".Ldis_ret:",
+        "    bx lr",
         "",
         "@ --- hook_flash_pack: store sc_ram (0xA4..0xA7) directly in buf[5] when SC ON ---",
         "@   sc_ram (ctrl_ram+3) holds clean config byte: 0x00=SC OFF, 0xA4=OFF, 0xA5=30m, 0xA6=60m, 0xA7=90m",
-        "@   X5_DIV_RAM (0x200000FC) holds independent 5ms-tick prescaler counter (0..59 / 0..119 / 0..179)",
+        "@   X5_DIV_RAM (0x200000FC) holds SC sleep prescaler counter",
         ".global hook_flash_pack",
         ".thumb_func",
         "hook_flash_pack:",
@@ -474,7 +529,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         ".Lfp_done:",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_flash_unpack: zero div_ram and restore sc_ram from flash_rd[5] in 0xA4..0xA7 ---",
+        "@ --- hook_flash_unpack: zero X5_DIV_RAM and restore sc_ram from flash_rd[5] in 0xA4..0xA7 ---",
         ".global hook_flash_unpack",
         ".thumb_func",
         "hook_flash_unpack:",
@@ -485,10 +540,8 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    strb r2, [r1]",
         f"    ldr r0, =0x{cfg['flash_rd']:08x}",
         "    ldrb r0, [r0, #5]",
-        "    movs r1, r0",
-        "    movs r3, #0xfc",
-        "    ands r1, r3",
-        "    cmp r1, #0xa4",
+        "    lsrs r1, r0, #2",
+        "    cmp r1, #0x29",
         "    bne .Lfu_st",
         "    mov r2, r0",
         ".Lfu_st:",
@@ -502,27 +555,21 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "hook_app_init_tail:",
         "    push {r4, lr}",
         "    bl fn_orig_app_init_tail",
-        f"    ldr r0, =0x{sc_ram:08x}",
-        "    ldrb r0, [r0]",
-        "    cmp r0, #0",
-        "    beq .Lai_ret",
-        "    bl sc_apply_disable",
-        ".Lai_ret:",
+        "    bl sc_apply_if_on",
         "    pop {r4, pc}",
         "",
-        "@ --- hook_sleep: sync SC auto-sleep to iT32 Auto Off @ 5ms tick (6000*5ms=30s stock) ---",
+        "@ --- hook_sleep: sync SC auto-sleep + live 0xD0 probe on dock wake ---",
         "@   Auto Off 0=OFF (never), 1=30m (div 60), 2=60m (div 120), 3=90m (div 180)",
         ".global hook_sleep",
         ".thumb_func",
         "hook_sleep:",
-        "    push {r4, lr}",
+        "    push {r4, r5, r6, lr}",
+        f"    ldr r6, =0x{X5_DIV_RAM:08x}",
         "    movs r4, #0",
-        f"    ldr r0, =0x{cfg['sleep_flag_ram']:08x}",
-        "    ldrb r0, [r0]",
+        *emit_ldrb_from("r6", X5_DIV_RAM, "r0", "r1", cfg["sleep_flag_ram"]),
         "    cmp r0, #0",
-        "    bne .Lslp_will",
-        f"    ldr r0, =0x{cfg['sleep_timer_ram']:08x}",
-        "    ldr r2, [r0]" if cfg["sleep_timer_32"] else "    ldrh r2, [r0]",
+        "    bne .Lslp_flag",
+        *emit_ldr_timer_from("r6", X5_DIV_RAM, "r2", "r0", cfg["sleep_timer_ram"], cfg["sleep_timer_32"]),
         "    ldr r3, =0x1770",
         "    cmp r2, r3",
         "    bhs .Lslp_will",
@@ -532,34 +579,69 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    beq .Lslp_chk_next",
         "    movs r0, #3",
         "    ands r1, r0",
-        "    ldr r0, =.Lsc_divs",
+        "    adr r0, .Lsc_divs",
         "    ldrb r1, [r0, r1]",
         "    cmp r1, #0",
         "    beq .Lslp_ret",
-        f"    ldr r0, =0x{X5_DIV_RAM:08x}",
-        "    ldrb r4, [r0]",
-        "    adds r4, r4, #1",
-        "    cmp r4, r1",
-        "    bhs .Lslp_div_fire",
-        "    strb r4, [r0]",
+        "    ldrb r0, [r6]",
+        "    adds r0, r0, #1",
+        "    cmp r0, r1",
+        "    blo .Lslp_div_st",
+        "    strb r4, [r6]",
+        "    b .Lslp_chk_next",
+        ".Lslp_div_st:",
+        "    strb r0, [r6]",
         "    b .Lslp_ret",
-        ".Lslp_div_fire:",
-        "    movs r4, #0",
-        "    strb r4, [r0]",
         ".Lslp_chk_next:",
         "    adds r2, r2, #1",
         "    nop" if cfg["sleep_timer_32"] else "    uxth r2, r2",
         "    cmp r2, r3",
         "    blo .Lslp_call",
         ".Lslp_will:",
-        "    movs r4, #1",
+        "    movs r0, #1",
+        ".Lslp_flag:",
+        "    mov r4, r0",
         ".Lslp_call:",
         "    bl fn_orig_sleep",
         "    cmp r4, #0",
         "    beq .Lslp_ret",
+        "    strb r4, [r6]",
+        *emit_addr_from("r6", X5_DIV_RAM, "r0", cfg["wake_struct"]),
+        "    ldrb r1, [r0, #1]",
+        "    ldrb r2, [r0, #2]",
+        "    orrs r1, r2",
+        "    beq .Lslp_woke",
+        "    movs r4, #80",
+        "    movs r5, #2",
+        ".Lprobe_loop:",
+        "    ldr r0, =0x40003000",
+        "    ldr r1, =0x0000aaaa",
+        "    str r1, [r0]",
+        "    movs r0, #0xb0",
+        "    lsls r0, r0, #8",
+        "    bl fn_cc_delay",
+        "    ldr r0, =0x48000400",
+        "    ldr r0, [r0, #0x10]",
+        "    lsls r0, r0, #23",
+        "    bpl .Lprobe_pb8_low",
+        "    subs r5, r5, #1",
+        "    beq .Lprobe_resleep",
+        "    b .Lprobe_next",
+        ".Lprobe_pb8_low:",
+        "    movs r5, #2",
+        "    bl fn_poll_d0",
+        "    cmp r0, #0",
+        "    beq .Lslp_woke",
+        ".Lprobe_next:",
+        "    subs r4, r4, #1",
+        "    bne .Lprobe_loop",
+        ".Lprobe_resleep:",
+        "    ldrb r4, [r6]",
+        *emit_strb_from("r6", X5_DIV_RAM, "r4", "r1", cfg["sleep_flag_ram"]),
+        "    b .Lslp_call",
+        ".Lslp_woke:",
         "    movs r0, #0",
-        f"    ldr r1, =0x{X5_DIV_RAM:08x}",
-        "    strb r0, [r1]",
+        "    strb r0, [r6]",
         "    bl fn_cc_gpio_init",      # restore CC2500 SPI pins (PB15=LOW, PF6=IN pull-down)
         "    movs r0, #0x36",           # SIDLE #1: trigger XOSC wakeup from SPWD safely
         "    bl fn_cc_strobe",
@@ -569,13 +651,9 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    movs r0, #0x36",           # SIDLE #2: guaranteed IDLE with XOSC ready
         "    bl fn_cc_strobe",
         "    bl fn_scal",
-        f"    ldr r0, =0x{sc_ram:08x}",
-        "    ldrb r0, [r0]",
-        "    cmp r0, #0",
-        "    beq .Lslp_ret",
-        "    bl sc_apply_disable",
+        "    bl sc_apply_if_on",
         ".Lslp_ret:",
-        "    pop {r4, pc}",
+        "    pop {r4, r5, r6, pc}",
         "",
         "@ --- hook_parse_d0: read & strip rx_buf[4] bits 7:5 (SC + iT32 Auto Off), persist & apply ---",
         ".global hook_parse_d0",
@@ -590,8 +668,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "    strb r1, [r0, #4]",        # strip bits 7:5 before stock ParseD0!
         "    cmp r4, #4",
         "    blo .Ld0_new_off",
-        "    movs r0, #0xa0",
-        "    orrs r4, r0",              # new_sc = 0xA4..0xA7
+        "    adds r4, #0xa0",           # new_sc = 0xA4..0xA7
         "    b .Ld0_cmp",
         ".Ld0_new_off:",
         "    movs r4, #0",              # new_sc = 0x00
@@ -599,48 +676,26 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         f"    ldr r5, =0x{sc_ram:08x}",
         "    ldrb r6, [r5]",            # r6 = old_sc (0x00 or 0xA4..0xA7)
         "    cmp r4, r6",
-        "    beq .Ld0_same",
+        "    beq .Ld0_call",
         "    strb r4, [r5]",
         "    movs r0, #0",
         f"    ldr r1, =0x{X5_DIV_RAM:08x}",
-        "    strb r0, [r1]",            # reset div_ram on SC / Auto Off change
-        f"    ldr r0, =0x{cfg['ctrl_ram']:08x}",
+        "    strb r0, [r1]",            # reset div_ram
+        "    subs r0, r5, #3",
         "    movs r1, #0x65",
         "    strb r1, [r0]",            # trigger immediate FlashSavePeriodic
         "    bl fn_flash_save_periodic",
         "    cmp r4, #0",
         "    beq .Ld0_off",
         "    cmp r6, #0",
-        "    bne .Ld0_same",            # SC -> SC (Auto Off changed only): already disabled
+        "    bne .Ld0_call",            # SC -> SC (Auto Off changed only): already disabled
         "    bl sc_apply_disable",      # 0 -> SC: disconnect immediately
         "    b .Ld0_call",
         ".Ld0_off:",
         "    bl fn_nvic_reset",         # SC -> 0: clean 20ms soft reset to stock TTL
-        ".Ld0_same:",
-        "    cmp r4, #0",
-        "    beq .Ld0_call",
-        "    movs r0, #0",
-        f"    ldr r1, =0x{cfg['cam_conn']:08x}",
-        "    strb r0, [r1]",
         ".Ld0_call:",
         "    bl fn_orig_parse_d0",
         "    pop {r4, r5, r6, pc}",
-        "",
-        "@ --- hook_detached_guard: keep detached X5 trigger locked in M (1) when SC ON ---",
-        ".global hook_detached_guard",
-        ".thumb_func",
-        "hook_detached_guard:",
-        "    push {r4, lr}",
-        f"    ldr r0, =0x{sc_ram:08x}",
-        "    ldrb r0, [r0]",
-        "    cmp r0, #0",
-        "    beq .Ldg_call",
-        f"    ldr r1, =0x{cfg['mode_ram']:08x}",
-        "    movs r0, #1",
-        "    strb r0, [r1]",
-        ".Ldg_call:",
-        "    bl fn_orig_btn_scan",
-        "    pop {r4, pc}",
     ]
 
     externs = {
@@ -655,7 +710,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
         "fn_flash_save_periodic": cfg["flash_save_periodic"],
         "fn_nvic_reset": cfg["nvic_reset"],
         "fn_orig_parse_d0": cfg["parse_d0"],
-        "fn_orig_btn_scan": cfg["btn_scan_target"],
+        "fn_poll_d0": cfg["poll_d0"],
     }
 
     # Optional main-loop skip guards
@@ -692,7 +747,7 @@ def generate_x5_asm(cfg: dict) -> tuple[str, dict]:
             "    cmp r2, #0",
             "    beq .Lpa12_orig",
             "    movs r0, #0",
-            f"    ldr r2, =0x{flag_15d:08x}",
+            *emit_sram("r2", flag_15d),
             "    strb r0, [r2]",
             "    movs r0, #1",
             "    pop {r2, pc}",
@@ -740,7 +795,18 @@ def patch_one_x5(img: bytearray, cfg: dict):
     patch_bl(img, cfg["app_init_tail_caller"], cfg["app_init_tail_target"], syms["hook_app_init_tail"], f"{name} AppInit")
     patch_bl(img, cfg["sleep_caller"], cfg["sleep_target"], syms["hook_sleep"], f"{name} Sleep")
     patch_bl(img, cfg["parse_d0_caller"], cfg["parse_d0"], syms["hook_parse_d0"], f"{name} ParseD0")
-    patch_bl(img, cfg["btn_scan_caller"], cfg["btn_scan_target"], syms["hook_detached_guard"], f"{name} DetachedGuard")
+
+    # Fix spurious wake when PA15==0 on a powered-off iT32 during post-WFI pin check
+    pa15_addr, pa15_exp = cfg["pa15_wake_beq"]
+    assert (pa15_exp & 0xFF00) == 0xD000, f"[{name}] Expected BEQ opcode at 0x{pa15_addr:08x}, got 0x{pa15_exp:04x}"
+    pa15_off = pa15_addr - X5_BASE
+    got_pa15 = struct.unpack_from("<H", img, pa15_off)[0]
+    assert got_pa15 == pa15_exp, f"[{name} PA15Wake] mismatch at 0x{pa15_addr:08x}: exp 0x{pa15_exp:04x}, got 0x{got_pa15:04x}"
+    imm8 = pa15_exp & 0xFF
+    if imm8 >= 128:
+        imm8 -= 256
+    struct.pack_into("<H", img, pa15_off, 0xE000 | (imm8 & 0x7FF))
+
     for idx, (caller, target) in enumerate(cfg["skip_calls"]):
         patch_bl(img, caller, target, syms[f"hook_skip_{idx}"], f"{name} Skip{idx}")
     if cfg["pa12_bypass"]:

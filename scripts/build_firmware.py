@@ -163,6 +163,8 @@ def main():
         (0x08031198, "BL", it32_syms["hook_wireless_rx_init"]),
         (0x0803183C, "B.W", 0x08023128),
         (0x08055D72, "BL", it32_syms["hook_rx_watchdog"]),
+        (0x08028BBA, "B.W", it32_syms["hook_boot_dock_sync"]),
+        (0x0801CA6C, "B.W", it32_syms["hook_boot_detach_sync"]),
     ]
     assert final[0x0801CA64 - IT32_BASE: 0x0801CA66 - IT32_BASE] == b"\x04\x28", "Detach debounce patch mismatch!"
     for addr, ekind, etgt in it32_checks:
@@ -192,7 +194,6 @@ def main():
             (cfg["app_init_tail_caller"], sy["hook_app_init_tail"]),
             (cfg["sleep_caller"], sy["hook_sleep"]),
             (cfg["parse_d0_caller"], sy["hook_parse_d0"]),
-            (cfg["btn_scan_caller"], sy["hook_detached_guard"]),
         ]
         for idx, (caller, _) in enumerate(cfg["skip_calls"]):
             bl_checks.append((caller, sy[f"hook_skip_{idx}"]))
@@ -202,6 +203,13 @@ def main():
             kind, tgt = decode_thumb_branch(new_x5, addr, addr - X5_BASE)
             assert kind == "BL" and tgt == etgt, f"{name} BL mismatch @ 0x{addr:08x}"
         assert new_x5[0x5C:0x60] == orig_x5[0x5C:0x60], f"{name}: EXTI4_15 vector should remain stock!"
+        pa15_addr, pa15_exp = cfg["pa15_wake_beq"]
+        pa15_off = pa15_addr - X5_BASE
+        assert struct.unpack_from("<H", orig_x5, pa15_off)[0] == pa15_exp, f"{name}: stock pa15_wake_beq mismatch!"
+        imm8 = pa15_exp & 0xFF
+        if imm8 >= 128:
+            imm8 -= 256
+        assert struct.unpack_from("<H", new_x5, pa15_off)[0] == (0xE000 | (imm8 & 0x7FF)), f"{name}: patched pa15_wake_beq mismatch!"
         cave_off = cfg["cave_addr"] - X5_BASE
         assert b"\x00\x3c\x78\xb4" in new_x5[cave_off:], f"{name}: SC Auto-Off 5ms prescaler table [0,60,120,180] missing!"
         slp_s = sy["hook_sleep"] - X5_BASE
@@ -211,8 +219,18 @@ def main():
             k, t = decode_thumb_branch(new_x5, X5_BASE + o, o)
             if k == "BL":
                 slp_bls.append(t)
-        expected_wake_bls = [cfg["sleep_target"], cfg["cc_gpio_init"], cfg["cc_strobe"], cfg["cc_delay"], cfg["cc_strobe"], cfg["scal_fn"]]
-        assert slp_bls[:len(expected_wake_bls)] == expected_wake_bls, f"{name} hook_sleep wakeup BLs mismatch: {[hex(x) for x in slp_bls]}"
+        expected_wake_bls = [
+            cfg["sleep_target"],
+            cfg["cc_delay"],
+            cfg["poll_d0"],
+            cfg["cc_gpio_init"],
+            cfg["cc_strobe"],
+            cfg["cc_delay"],
+            cfg["cc_strobe"],
+            cfg["scal_fn"],
+            sy["sc_apply_if_on"],
+        ]
+        assert slp_bls == expected_wake_bls, f"{name} hook_sleep wakeup BLs mismatch: {[hex(x) for x in slp_bls]}"
         bs_off = cfg["btn_scan_target"] - X5_BASE
         assert new_x5[bs_off + 0x0E: bs_off + 0x10] == b"\x04\x28", f"{name} ButtonScan stock 25ms mismatch"
         assert new_x5[bs_off + 0x66: bs_off + 0x68] == b"\x32\x28", f"{name} ButtonScan stock 1.25s mismatch"
