@@ -748,12 +748,12 @@ def patch_one_x5(img: bytearray, cfg: dict):
         patch_bl(img, caller, orig_read_fn, syms["hook_pa12_bypass"], f"{name} PA12Bypass")
 
     # Reliability patches (all 7 X5 firmwares):
-    # 1) ButtonScan sampling 25ms x 2 -> 10ms x 2 (at 5ms main-loop tick: 10-20ms crisp debounce, exact 1.25s long-press)
+    # 1) ButtonScan sampling 25ms x 2 -> 15ms x 2 (at 5ms main-loop tick: 15-30ms debounce window, ~1.25s long-press)
     bs_off = cfg["btn_scan_target"] - X5_BASE
     assert bytes(img[bs_off + 0x0E: bs_off + 0x10]) == b"\x04\x28", f"{name} ButtonScan cmp4 mismatch"
     assert bytes(img[bs_off + 0x66: bs_off + 0x68]) == b"\x32\x28", f"{name} ButtonScan cmp32 mismatch"
-    img[bs_off + 0x0E: bs_off + 0x10] = b"\x01\x28"  # cmp r0, #1 -> 2 * 5ms = 10ms
-    img[bs_off + 0x66: bs_off + 0x68] = b"\x7d\x28"  # cmp r0, #125 -> 125 * 10ms = 1.25s
+    img[bs_off + 0x0E: bs_off + 0x10] = b"\x02\x28"  # cmp r0, #2 -> 3 * 5ms = 15ms
+    img[bs_off + 0x66: bs_off + 0x68] = b"\x53\x28"  # cmp r0, #83 -> 83 * 15ms = 1.245s
 
     # 2) Widen 0xB1 -> 0xC2 inter-packet gap: 500 loops (~0.53ms) -> 2496 loops (~2.65ms)
     for d_addr in cfg["sp_delays"]:
