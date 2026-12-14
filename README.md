@@ -33,7 +33,7 @@
 
 ## 刷机与校验
 
-仓库根目录提供已编译校验的成品固件 [`iT32_V1.18.bin`](iT32_V1.18.bin)：
+前往 [Releases](https://github.com/fightnvrgp/Godox-iT32-SingleContact/releases/latest) 页面（或仓库根目录）下载已编译校验的成品固件 [`iT32_V1.18.bin`](iT32_V1.18.bin)：
 
 | 校验项 | 数值 |
 | --- | --- |
